@@ -18,6 +18,9 @@ const vista = $('#vista'), hoja = $('#hoja'), menu = $('#menu'), archivo = $('#a
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const euros = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
 const eur = (c) => euros.format(c / 100);
+const conSigno = (s, c) => (c ? s : '') + eur(c);
+// La cifra encoge para caber siempre en una línea.
+const cifra = (c) => `<span class="total" style="--n:${eur(c).length}">${eur(c)}</span>`;
 const fechaTexto = (f, op) => new Intl.DateTimeFormat('es-ES', { ...op, timeZone: 'UTC' }).format(new Date(f));
 const nombreMes = (m) => fechaTexto(`${m}-01`, { month: 'long', year: 'numeric' });
 const hoy = () => fechaLocal();
@@ -26,6 +29,7 @@ let datos = vacio();
 let ilegible = false;
 let tab = 'inicio';
 let mes = hoy().slice(0, 7);
+let mesActual = mes;
 let filtro = new Set(); // vacío = todas las cuentas
 let busca = '';
 let todosFrecuentes = false;
@@ -92,7 +96,7 @@ const selectorMes = (tope) => `<div class="meses">
 const sinCuentas = () => `<section class="caja"><p>Empieza añadiendo tus cuentas con el saldo que tienen ahora: banco, efectivo, ahorro…</p>
   <button class="principal" data-a="nueva-cuenta">Añadir cuenta</button></section>`;
 
-const dosTotales = ({ ingresos, gastos }) => `<div class="dos"><div><span>Ingresos</span><b class="ingreso">+${eur(ingresos)}</b></div><div><span>Gastos</span><b>−${eur(gastos)}</b></div></div>`;
+const dosTotales = ({ ingresos, gastos }) => `<div class="dos"><div><span>Ingresos</span><b class="ingreso">${conSigno('+', ingresos)}</b></div><div><span>Gastos</span><b>${conSigno('−', gastos)}</b></div></div>`;
 
 const copiaPendiente = () => datos.cuentas.length && ocurrencia({ inicio: localStorage.getItem(CLAVE_COPIA) ?? localStorage.getItem(CLAVE_DESDE) ?? hoy(), cada: 'mes' }, 1) <= hoy();
 
@@ -130,7 +134,7 @@ function rosco(tipo, cats, total) {
 
 function graficoMeses() {
   const puntos = patrimonioMeses(datos, hoy());
-  if (puntos.length < 2) return '<p class="nota">Cuando apuntes movimientos verás aquí cómo cambia mes a mes.</p>';
+  if (puntos.length < 2 || !datos.movs.some((m) => m.fecha <= hoy())) return '<p class="nota">Cuando apuntes movimientos verás aquí cómo cambia mes a mes.</p>';
   const totales = puntos.map((p) => p.total);
   const min = Math.min(...totales), max = Math.max(...totales);
   const x = (i) => (i + 0.5) / puntos.length * 100;
@@ -138,21 +142,28 @@ function graficoMeses() {
   const linea = puntos.map((p, i) => `${x(i)},${y(p.total)}`).join(' ');
   const cambio = totales.at(-1) - totales.at(-2);
   const nombre = (p) => (p.mes ? nombreMes(p.mes) : 'Saldo inicial');
-  return `<p class="nota" id="lectura" aria-live="polite">${cambio < 0 ? '−' : '+'}${eur(Math.abs(cambio))} este mes</p>
+  return `<p class="nota" id="lectura" aria-live="polite">${cambio ? `${cambio < 0 ? '−' : '+'}${eur(Math.abs(cambio))} este mes` : 'Sin cambios este mes'}</p>
     <div class="linea"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${x(0)},100 ${linea} ${x(puntos.length - 1)},100"/><polyline points="${linea}"/></svg>
       ${puntos.map((p, i) => `<button data-a="punto" data-texto="${nombre(p)}: ${eur(p.total)}" aria-label="${nombre(p)}: ${eur(p.total)}" aria-pressed="${i === puntos.length - 1}"><i style="top:${y(p.total)}%"></i></button>`).join('')}</div>
     <div class="ejemeses" aria-hidden="true">${puntos.map((p) => `<span>${p.mes ? fechaTexto(`${p.mes}-01`, { month: puntos.length > 7 ? 'narrow' : 'short' }) : puntos.length > 7 ? '·' : 'Inicio'}</span>`).join('')}</div>`;
 }
 
+const hallados = () => recientes(normalizar(busca) ? buscar(datos, busca) : delMes(mes));
+function totales() {
+  const lista = hallados();
+  return `${normalizar(busca) ? `<p class="nota">${lista.length === 1 ? '1 resultado' : `${lista.length} resultados`} en todos los meses</p>` : ''}${dosTotales(resumen(hechos(lista)))}`;
+}
+
+const nada = (ico, texto) => `<div class="nada">${icono(ico)}<p>${texto}</p></div>`;
+
 function resultados() {
   const buscando = normalizar(busca);
-  const lista = recientes(buscando ? buscar(datos, busca) : delMes(mes));
+  const lista = hallados();
   const dias = new Map();
   for (const m of lista) dias.set(m.fecha, [...(dias.get(m.fecha) ?? []), m]);
   const formato = { weekday: 'long', day: 'numeric', month: 'long', ...(buscando && { year: 'numeric' }) };
-  return `${buscando ? `<p class="nota">${lista.length === 1 ? '1 resultado' : `${lista.length} resultados`} en todos los meses</p>` : ''}${dosTotales(resumen(hechos(lista)))}
-    ${lista.length ? [...dias].map(([f, ms]) => `<section class="caja"><h2 class="lema">${fechaTexto(f, formato)}</h2><ul class="lista">${ms.map((m) => filaMov(m, `${m.fecha > hoy() ? 'Pendiente · ' : ''}${m.cat ? `${m.cat} · ` : ''}${donde(m)}`)).join('')}</ul></section>`).join('')
-      : `<p class="caja nota">${buscando ? 'No hay movimientos que coincidan.' : `No hay movimientos en ${nombreMes(mes)}.`}</p>`}`;
+  return `${lista.length ? [...dias].map(([f, ms]) => `<section><h2 class="dia">${fechaTexto(f, formato)}</h2><ul class="caja lista">${ms.map((m) => filaMov(m, `${m.fecha > hoy() ? 'Pendiente · ' : ''}${m.cat ? `${m.cat} · ` : ''}${donde(m)}`)).join('')}</ul></section>`).join('')
+      : `<section class="caja">${buscando ? nada('recibo', 'No hay movimientos que coincidan.') : nada('recibo', `No hay movimientos en ${nombreMes(mes)}. Pulsa + para apuntar uno.`)}</section>`}`;
 }
 
 const VISTAS = {
@@ -170,7 +181,7 @@ const VISTAS = {
     const cats = porCategoria(hechos(delMes(mes)), 'gasto');
     return `${cabecera(`Bienvenido${nombre ? `, ${esc(nombre)}` : ''}`)}
       ${instalar}<section class="heroe toque" data-a="ver-mes"><div class="cab">${selectorMes(true)}${actual ? `<span class="nota">${quedan ? `Queda${quedan === 1 ? '' : 'n'} ${quedan} día${quedan === 1 ? '' : 's'}` : 'Último día'}</span>` : ''}</div>
-        <button class="cuerpo" data-a="ver-mes"><span class="nota">${actual ? 'Te queda' : 'Te quedó'}</span><span class="total">${eur(r.ingresos - r.gastos)}</span>${graficoDias()}${dosTotales(r)}<span class="nota pie">Ver los movimientos del mes</span></button></section>
+        <button class="cuerpo" data-a="ver-mes"><span class="nota">${actual ? 'Te queda' : 'Te quedó'}</span>${cifra(r.ingresos - r.gastos)}${graficoDias()}${dosTotales(r)}<span class="nota pie">Ver los movimientos del mes</span></button></section>
       ${falta ? '<p class="caja nota">Aquí solo suman los ingresos de tu «Cuenta corriente». Ponle ese nombre a la cuenta donde cobras.</p>' : ''}
       ${copiaPendiente() ? '<section class="caja"><b>Toca la copia de este mes</b><button class="secundario" data-a="ajustes">Hacer la copia</button></section>' : ''}
       ${!datos.cuentas.length ? sinCuentas() : `<section class="caja"><div class="cab"><h2 class="lema">Últimos movimientos</h2>${ultimos.length ? '<button class="enlace" data-a="tab" data-tab="movimientos">Ver todos</button>' : ''}</div>
@@ -180,8 +191,9 @@ const VISTAS = {
         ${frec.length ? `<ul class="lista">${frec.slice(0, todosFrecuentes ? undefined : 3).map(([f, x]) => filaMov(x, `${CADA[x.cada]} · ${corta(f)}`, 'editar-frec')).join('')}</ul>` : '<p class="hueco">Tu nómina, el alquiler o un ahorro fijo. Pulsa + y elige cada cuánto se repite.</p>'}</section>`}`;
   },
 
-  movimientos: () => `${cabecera('Movimientos')}<input type="search" id="buscar" placeholder="Buscar movimientos" aria-label="Buscar movimientos" autocomplete="off" enterkeyhint="search" value="${esc(busca)}">
-    <div id="selector" ${normalizar(busca) ? 'hidden' : ''}>${selectorMes()}</div><div id="resultados" class="pila">${resultados()}</div>`,
+  movimientos: () => `${cabecera('Movimientos')}<section class="heroe"><div id="selector" ${normalizar(busca) ? 'hidden' : ''}>${selectorMes()}</div><div id="totales">${totales()}</div></section>
+    <input type="search" id="buscar" placeholder="Buscar movimientos" aria-label="Buscar movimientos" autocomplete="off" enterkeyhint="search" value="${esc(busca)}">
+    <div id="resultados" class="pila">${resultados()}</div>`,
 
   patrimonio() {
     const saldos = datos.cuentas.map((c) => saldo(datos, c.id, hoy()));
@@ -190,7 +202,7 @@ const VISTAS = {
     const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
     const r = resumenInicio(datos, hechos(delMes(hoy().slice(0, 7))));
-    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p><p class="total">${eur(saldos.reduce((a, b) => a + b, 0))}</p>${datos.cuentas.length ? graficoMeses() : ''}</section>
+    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
         <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
@@ -207,10 +219,10 @@ const VISTAS = {
       const cats = porCategoria(movs, tipo);
       return `<section class="caja"><div class="cab"><h2 class="lema">${titulo}</h2><span class="imp">${eur(total)}</span></div>
         ${cats.length ? rosco(tipo, cats, total) + barras(tipo, cats, total)
-          : `<p class="hueco">Sin ${titulo.toLowerCase()} en ${nombreMes(mes)}.</p>`}</section>`;
+          : nada('grafica', `Sin ${titulo.toLowerCase()} en ${nombreMes(mes)}.`)}</section>`;
     };
-    return `${cabecera('Análisis')}${selectorMes()}
-      <div class="fichas" role="group" aria-label="Cuentas"><button data-a="filtro" data-id="" aria-pressed="${!filtro.size}">Todas</button>${datos.cuentas.map((c) => `<button data-a="filtro" data-id="${esc(c.id)}" aria-pressed="${filtro.has(c.id)}">${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</button>`).join('')}</div>
+    return `${cabecera('Análisis')}<section class="heroe">${selectorMes()}${dosTotales(r)}</section>
+      <div class="fichas" role="group" aria-label="Cuentas"><button data-a="filtro" data-id="" aria-pressed="${!filtro.size}">Todas</button>${datos.cuentas.map((c) => `<button data-a="filtro" data-id="${esc(c.id)}" aria-pressed="${filtro.has(c.id)}">${icono(c.icono, colorCuenta(c))}<span>${esc(c.nombre)}</span></button>`).join('')}</div>
       ${bloque('gasto', 'Gastos', r.gastos)}${bloque('ingreso', 'Ingresos', r.ingresos)}
       <p class="queda"><span>${mes < hoy().slice(0, 7) ? 'Te quedó' : 'Te queda para gastar'} en ${nombreMes(mes).split(' ')[0]}</span><b>${eur(r.ingresos - r.gastos)}</b></p>
       <p class="nota">Son todos los ingresos menos los gastos de las cuentas elegidas. En Inicio solo suman los de «Cuenta corriente».</p>`;
@@ -218,8 +230,8 @@ const VISTAS = {
 };
 
 function hojaMes(anio) {
-  hoja.innerHTML = `<div class="cab"><button class="enlace" data-a="elegir-mes" data-anio="${anio - 1}" aria-label="Año anterior">←</button><h2 id="titulo">${anio}</h2>
-    <button class="enlace" data-a="elegir-mes" data-anio="${anio + 1}" aria-label="Año siguiente">→</button></div>
+  hoja.innerHTML = `<div class="cab"><button class="enlace" data-a="elegir-mes" data-anio="${anio - 1}" aria-label="Año anterior">${flecha('M15 5l-7 7 7 7')}</button><h2 id="titulo">${anio}</h2>
+    <button class="enlace" data-a="elegir-mes" data-anio="${anio + 1}" aria-label="Año siguiente">${flecha('M9 5l7 7-7 7')}</button></div>
     <div class="doce">${Array.from({ length: 12 }, (_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`).map((m) => `<button data-a="poner-mes" data-mes="${m}" ${m === mes ? 'aria-current="true"' : ''} ${tab === 'inicio' && m > hoy().slice(0, 7) ? 'disabled style="opacity:.35"' : ''}>${fechaTexto(`${m}-01`, { month: 'long' })}</button>`).join('')}</div>
     <button class="secundario" data-a="cerrar">Cancelar</button>`;
   if (!hoja.open) hoja.showModal();
@@ -241,10 +253,11 @@ function pintar() {
 const opciones = (sel) => datos.cuentas.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('');
 
 function abrirHoja(titulo, cuerpo, alGuardar, boton = 'Guardar') {
-  hoja.innerHTML = `<form novalidate><div class="cab"><h2 id="titulo">${esc(titulo)}</h2><button type="button" class="enlace" data-a="cerrar">Cancelar</button></div>
-    ${cuerpo}<p class="error" role="alert"></p><button class="principal">${boton}</button></form>`;
+  hoja.innerHTML = `<form novalidate><header class="tope">${boton ? '<button type="button" class="enlace" data-a="cerrar">Cancelar</button>' : '<span></span>'}<h2 id="titulo">${esc(titulo)}</h2>
+    ${boton ? `<button class="enlace guardar">${boton}</button>` : '<button type="button" class="enlace guardar" data-a="cerrar">Listo</button>'}<p class="error" role="alert"></p></header>
+    ${cuerpo}</form>`;
   const form = hoja.querySelector('form');
-  const enviar = form.querySelector('.principal');
+  const enviar = form.querySelector('.guardar');
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (enviar.disabled) return;
@@ -258,6 +271,7 @@ function abrirHoja(titulo, cuerpo, alGuardar, boton = 'Guardar') {
     }
   };
   if (!hoja.open) hoja.showModal();
+  hoja.scrollTop = 0;
   return form;
 }
 
@@ -271,15 +285,15 @@ function hojaMov(tipo, mov, frec) {
   const origen = previo?.cuenta ?? datos.movs.at(-1)?.cuenta ?? datos.cuentas[0].id;
   const destino = previo?.destino ?? datos.cuentas.find((c) => c.id !== origen)?.id;
   const proxima = frec && ocurrencia(frec, frec.n);
-  const form = abrirHoja(`${frec ? 'Editar frecuente:' : mov ? 'Editar' : trans ? 'Nueva' : 'Nuevo'} ${TITULOS[tipo]}`, `
-    <label>Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${previo ? aTexto(previo.importe) : ''}" autofocus></label>
-    <label>${trans ? 'Desde' : 'Cuenta'}<select name="cuenta">${opciones(origen)}</select></label>
+  const form = abrirHoja(frec ? 'Editar recurrente' : `${mov ? 'Editar' : trans ? 'Nueva' : 'Nuevo'} ${TITULOS[tipo]}`, `
+    <label class="cantidad">Importe en euros<input class="importe" name="importe" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${previo ? aTexto(previo.importe) : ''}" autofocus></label>
+    <div class="grupo"><label>${trans ? 'Desde' : 'Cuenta'}<select name="cuenta">${opciones(origen)}</select></label>
     ${trans ? `<label>Hacia<select name="destino">${opciones(destino)}</select></label>` : ''}
-    <label>Descripción<input name="desc" maxlength="80" autocomplete="off" value="${esc(previo?.desc ?? '')}"></label>
+    <label>Descripción<input name="desc" maxlength="80" autocomplete="off" placeholder="Opcional" value="${esc(previo?.desc ?? '')}"></label>
     ${trans ? '' : `<label>Categoría<select name="cat"><option value="">Elige una categoría</option>${categorias(datos, tipo).map((c) => `<option value="${esc(c)}" ${c === previo?.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="+">Escribir categoría</option></select></label>
     <label id="otra" hidden>Nueva categoría<input name="otra" maxlength="30" autocomplete="off"></label>`}
     <label>${frec ? 'Próxima fecha' : 'Fecha'}<input type="date" name="fecha" value="${proxima || mov?.fecha || hoy()}"></label>
-    ${mov ? '' : `<label>Se repite<select name="cada">${frec ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === frec?.cada ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
+    ${mov ? '' : `<label>Se repite<select name="cada">${frec ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === frec?.cada ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>
     ${previo ? `<button type="button" class="borrar" data-a="${frec ? 'borrar-frec' : 'borrar-mov'}" data-id="${esc(previo.id)}">${frec ? 'Dejar de repetir' : 'Borrar movimiento'}</button>` : ''}`,
   (c) => {
     const importe = aCentimos(c.importe.value);
@@ -325,7 +339,7 @@ function elegirIcono(actual, color) {
   const propio = ultimoEmoji(actual);
   const colores = [...new Set([color, ...COLORES])];
   return `<div class="selector" style="--elegido:${color}"><fieldset><legend>Color</legend><div class="colores">${colores.map((c, i) => `<label style="--c:${c}"><input type="radio" name="color" value="${c}" aria-label="Color ${i + 1}" ${c === color ? 'checked' : ''}></label>`).join('')}</div></fieldset>
-    <label>Tu propio emoji<input name="emoji" class="campo-emoji" autocomplete="off" placeholder="Escríbelo con el teclado de emojis" value="${propio}"></label>
+    <div class="grupo"><label>Emoji propio<input name="emoji" class="campo-emoji" autocomplete="off" placeholder="Teclado de emojis" value="${propio}"></label></div>
     <fieldset><legend>O un icono</legend><div class="iconos">${ICONOS.map((i) => `<label><input type="radio" name="icono" value="${i}" aria-label="Icono ${i}" ${i === actual ? 'checked' : ''}>${icono(i, 'var(--elegido)')}</label>`).join('')}</div></fieldset></div>`;
 }
 const leerIcono = (f, defecto) => ({ icono: f.emoji.value || f.icono.value || defecto, color: f.color.value });
@@ -344,7 +358,7 @@ function hojaSobrante() {
   if (destinos.length === datos.cuentas.length) return aviso('Primero ponle el nombre «Cuenta corriente» a la cuenta donde cobras');
   if (!destinos.length) return aviso('Primero añade la cuenta donde quieres ahorrar');
   abrirHoja('Ahorro de fin de mes', `<p>Al acabar cada mes, Libreta suma los ingresos de «Cuenta corriente», resta todos los gastos y apunta la diferencia como transferencia con fecha del día 1. Si no sobra nada, no apunta nada.</p>
-    <label>Pasar lo que sobre a<select name="destino">${destinos.map((c) => `<option value="${esc(c.id)}" ${c.id === s?.destino ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
+    <div class="grupo"><label>Pasar a<select name="destino">${destinos.map((c) => `<option value="${esc(c.id)}" ${c.id === s?.destino ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label></div>
     <p class="nota">Libreta solo lo apunta: el dinero de verdad lo mueves tú en tu banco.</p>
     ${s ? '<button type="button" class="borrar" data-a="quitar-sobrante">Dejar de hacerlo</button>' : ''}`,
   (f) => {
@@ -357,14 +371,14 @@ function hojaCuenta(c) {
   const actual = c ? saldo(datos, c.id, hoy()) : 0;
   const usada = c && (datos.sobrante?.destino === c.id || [...datos.movs, ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id));
   const form = abrirHoja(c ? 'Editar cuenta' : 'Nueva cuenta', `
-    <label>Nombre<input name="nombre" maxlength="40" autocomplete="off" placeholder="Cuenta corriente, ahorro…" value="${esc(c?.nombre ?? '')}"></label>
-    <label>Saldo actual en euros<input class="importe" name="saldo" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? aTexto(actual) : ''}"></label>
-    <label class="marca"><input type="checkbox" name="remunerada" ${c?.interes ? 'checked' : ''}>Cuenta remunerada</label>
-    <div id="tasas" ${c?.interes ? '' : 'hidden'}><div class="par"><label>TIN %<input name="tin" inputmode="decimal" autocomplete="off" placeholder="2,00" value="${c?.interes ? aTexto(c.interes.tin) : ''}"></label>
+    <label class="cantidad">Saldo actual en euros<input class="importe" name="saldo" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? aTexto(actual) : ''}"></label>
+    <div class="grupo"><label>Nombre<input name="nombre" maxlength="40" autocomplete="off" placeholder="Cuenta corriente" value="${esc(c?.nombre ?? '')}"></label>
+    <label>Cuenta remunerada<input type="checkbox" name="remunerada" ${c?.interes ? 'checked' : ''}></label></div>
+    <div id="tasas" ${c?.interes ? '' : 'hidden'}><div class="grupo"><label>TIN %<input name="tin" inputmode="decimal" autocomplete="off" placeholder="2,00" value="${c?.interes ? aTexto(c.interes.tin) : ''}"></label>
       <label>TAE %<input name="tae" inputmode="decimal" autocomplete="off" placeholder="2,02" value="${c?.interes ? aTexto(c.interes.tae) : ''}"></label></div>
-      <fieldset><legend>Cómo te paga el banco</legend>
-        <label class="marca"><input type="radio" name="retencion" value="si" ${c?.interes?.retencion === false ? '' : 'checked'}>Me retiene el 19 %</label>
-        <label class="marca"><input type="radio" name="retencion" value="no" ${c?.interes?.retencion === false ? 'checked' : ''}>Me lo paga íntegro</label></fieldset></div>
+      <fieldset><legend>Cómo te paga el banco</legend><div class="grupo">
+        <label>Me retiene el 19 %<input type="radio" name="retencion" value="si" ${c?.interes?.retencion === false ? '' : 'checked'}></label>
+        <label>Me lo paga íntegro<input type="radio" name="retencion" value="no" ${c?.interes?.retencion === false ? 'checked' : ''}></label></div></fieldset></div>
     ${elegirIcono(c?.icono ?? 'banco', c?.color ?? COLORES[0])}
     ${c ? usada ? '<p class="nota">No se puede borrar porque tiene movimientos o recibe el ahorro de fin de mes.</p>' : `<button type="button" class="borrar" data-a="borrar-cuenta" data-id="${esc(c.id)}">Borrar cuenta</button>` : ''}`,
   (f) => {
@@ -402,14 +416,14 @@ function hojaAjustes() {
   const ultima = localStorage.getItem(CLAVE_COPIA);
   const lista = llave();
   const form = abrirHoja('Ajustes', `
-    <label>Tu nombre<input name="nombre" maxlength="30" autocomplete="given-name" value="${esc(localStorage.getItem(CLAVE_NOMBRE) ?? '')}"></label>
+    <div class="grupo"><label>Tu nombre<input name="nombre" maxlength="30" autocomplete="given-name" value="${esc(localStorage.getItem(CLAVE_NOMBRE) ?? '')}"></label></div>
     <fieldset><legend>Color de la app</legend><div class="temas">${Object.entries(TEMAS).map(([t, n]) => `<button type="button" data-a="tema" data-tema="${t}" aria-pressed="${t === document.documentElement.dataset.tema}"><i></i>${n}</button>`).join('')}</div></fieldset>
     <section class="caja"><h2 class="lema">Copia de seguridad</h2>
       <p class="hueco">${lista ? `El archivo va cifrado: sin tu contraseña no se puede leer. Guárdalo en Archivos, dentro de iCloud Drive. ${ultima ? `Última copia: ${fechaTexto(ultima, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aún no has hecho ninguna.'}` : 'Primero elige una contraseña. Sin ella nadie podrá leer tus copias.'}</p>
       ${lista ? '<button type="button" class="secundario" data-a="copia">Guardar copia</button>' : ''}
       <button type="button" class="secundario" data-a="contrasena">${lista ? 'Cambiar contraseña' : 'Elegir contraseña'}</button>
       <button type="button" class="secundario" data-a="restaurar">Importar una copia</button></section>`,
-  () => {});
+  () => {}, null);
   // Se guarda al salir del campo, para no perderlo si se pulsa otro botón de esta hoja.
   form.elements.nombre.onchange = (e) => { localStorage.setItem(CLAVE_NOMBRE, e.target.value.trim()); pintar(); };
 }
@@ -417,8 +431,8 @@ function hojaAjustes() {
 function hojaContrasena() {
   abrirHoja('Contraseña de las copias', `
     <p>Apúntala en un lugar seguro, como la app Contraseñas. <b>Si la olvidas, nadie podrá recuperar tus copias.</b></p>
-    <label>Contraseña (10 caracteres o más)<input type="password" name="una" autocomplete="new-password"></label>
-    <label>Repítela<input type="password" name="dos" autocomplete="new-password"></label>
+    <div class="grupo"><label>Contraseña<input type="password" name="una" placeholder="10 caracteres o más" autocomplete="new-password"></label>
+    <label>Repítela<input type="password" name="dos" autocomplete="new-password"></label></div>
     <p class="nota">Las copias que ya tengas seguirán usando la contraseña anterior.</p>`,
   async (f) => {
     if (f.una.value.length < 10) return 'Usa al menos 10 caracteres.';
@@ -455,7 +469,7 @@ archivo.onchange = async () => {
   if (!f) return;
   const copia = await f.text().catch(() => '');
   if (!esCopia(copia)) return alert('Ese archivo no es una copia de Libreta. Tus datos no han cambiado.');
-  abrirHoja('Importar una copia', '<label>Contraseña de la copia<input type="password" name="una" autocomplete="current-password"></label>', async (c) => {
+  abrirHoja('Importar una copia', '<p>Escribe la contraseña que usabas cuando hiciste esa copia.</p><div class="grupo"><label>Contraseña<input type="password" name="una" autocomplete="current-password"></label></div>', async (c) => {
     let nuevo, abierta;
     try {
       abierta = await descifrar(copia, c.una.value);
@@ -543,6 +557,7 @@ vista.addEventListener('input', (e) => {
   if (e.target.id !== 'buscar') return;
   busca = e.target.value;
   $('#selector').hidden = Boolean(normalizar(busca));
+  $('#totales').innerHTML = totales();
   $('#resultados').innerHTML = resultados(); // sin repintar el campo, para no perder el teclado
 });
 // El emoji y el icono se excluyen: vale lo último que se toque.
@@ -564,8 +579,14 @@ hoja.addEventListener('input', (e) => {
   const limpio = pegado !== null ? aTexto(pegado) : entero.slice(0, 9) + (resto.length ? `,${resto.join('').slice(0, 2)}` : '');
   if (limpio !== v) e.target.value = limpio;
 });
-// iOS mantiene la app en memoria varios días: se revisan los frecuentes al volver.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) ponerAlDia(); });
+// iOS mantiene la app en memoria varios días: al volver se pasa al mes nuevo y se revisan los frecuentes.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const m = hoy().slice(0, 7);
+  if (mes === mesActual) mes = m;
+  mesActual = m;
+  ponerAlDia();
+});
 
 try {
   const crudo = localStorage.getItem(CLAVE);
