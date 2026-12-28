@@ -1,4 +1,4 @@
-import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esCorriente, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
+import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
 import { cifrar, crearLlave, descifrar, esContrasena, esCopia } from './cripto.js';
 import { COLORES, ICONOS, icono, insignia, ultimoEmoji } from './iconos.js';
 
@@ -228,14 +228,14 @@ const VISTAS = {
     const ordenar = (c, i) => `<span class="orden"><button data-a="mover" data-id="${esc(c.id)}" data-n="-1" aria-label="Subir ${esc(c.nombre)}" ${i ? '' : 'disabled'}>${flecha('M6 15l6-6 6 6')}</button><button data-a="mover" data-id="${esc(c.id)}" data-n="1" aria-label="Bajar ${esc(c.nombre)}" ${i < datos.cuentas.length - 1 ? '' : 'disabled'}>${flecha('M6 9l6 6 6-6')}</button></span>`;
     const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
-    const r = resumenSobrante(datos, hechos(delMes(hoy().slice(0, 7))));
+    const sobra = s && sobraAhora(s);
     return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
         <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
-      <section class="caja"><h2 class="lema">Ahorro de fin de mes</h2>
-        <p class="hueco">${s ? `El día 1 pasa a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${r.ingresos > r.gastos ? `Ahora mismo serían ${eur(r.ingresos - r.gastos)}.` : 'Ahora mismo no sobra nada.'}` : 'Pasa cada mes a otra cuenta lo que te sobre: ingresos de «Cuenta corriente» menos todos los gastos.'}</p>
-        <button class="secundario" data-a="sobrante">${s ? 'Cambiar' : 'Programar'}</button></section>` : sinCuentas()}`;
+      <section class="caja"><label class="cab interruptor"><span class="lema">Ahorro de fin de mes</span><input type="checkbox" data-a="alternar-sobrante" ${s ? 'checked' : ''}></label>
+        <p class="hueco">${s ? `El día 1 pasa de ${esc(cuenta(s.origen).nombre)} a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${sobra > 0 ? `Ahora mismo serían ${eur(sobra)}.` : 'Ahora mismo no sobra nada.'}` : 'Actívalo para pasar cada mes a otra cuenta lo que te sobre. Eliges qué cuentas se tienen en cuenta, de cuál sale y a cuál va.'}</p>
+        ${s ? '<button class="secundario" data-a="sobrante">Cambiar</button>' : ''}</section>` : sinCuentas()}`;
   },
 
   analisis() {
@@ -265,7 +265,7 @@ function hojaMes(anio) {
   hoja.innerHTML = `<div class="cab"><button class="enlace" data-a="elegir-mes" data-anio="${anio - 1}" aria-label="Año anterior">${flecha('M15 5l-7 7 7 7')}</button><h2 id="titulo">${anio}</h2>
     <button class="enlace" data-a="elegir-mes" data-anio="${anio + 1}" aria-label="Año siguiente">${flecha('M9 5l7 7-7 7')}</button></div>
     <div class="doce">${Array.from({ length: 12 }, (_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`).map((m) => `<button data-a="poner-mes" data-mes="${m}" ${m === mes ? 'aria-current="true"' : ''} ${tab === 'inicio' && m > hoy().slice(0, 7) ? 'disabled style="opacity:.35"' : ''}>${fechaTexto(`${m}-01`, { month: 'long' })}</button>`).join('')}</div>
-    ${tab === 'inicio' && datos.cuentas.length > 1 ? `<fieldset class="suman"><legend>Cuentas que suman en Inicio</legend><div class="grupo">${datos.cuentas.map((c) => `<label><span>${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</span><input type="checkbox" name="suma" value="${esc(c.id)}" ${enInicio().includes(c) ? 'checked' : ''}></label>`).join('')}</div></fieldset>` : ''}
+    ${tab === 'inicio' && datos.cuentas.length > 1 ? `<fieldset class="suman"><legend>Cuentas que suman en Inicio</legend><div class="grupo">${datos.cuentas.map((c) => `<label><span class="cual">${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</span><input type="checkbox" name="suma" value="${esc(c.id)}" ${enInicio().includes(c) ? 'checked' : ''}></label>`).join('')}</div></fieldset>` : ''}
     <button class="secundario" data-a="cerrar">Listo</button>`;
   mostrarHoja();
 }
@@ -393,24 +393,42 @@ function hojaEstilo(tipo, cat) {
   });
 }
 
+function sobraAhora(s) {
+  const r = resumenSobrante(s, hechos(delMes(hoy().slice(0, 7))));
+  return r.ingresos - r.gastos;
+}
+
 function hojaSobrante() {
-  const s = datos.sobrante;
-  const destinos = datos.cuentas.filter((c) => c.id !== datos.cuentas.find(esCorriente)?.id);
-  if (destinos.length === datos.cuentas.length) return aviso('Primero ponle el nombre «Cuenta corriente» a la cuenta donde cobras');
-  if (!destinos.length) return aviso('Primero añade la cuenta donde quieres ahorrar');
-  abrirHoja('Ahorro de fin de mes', `<p>Al acabar cada mes, Libreta suma los ingresos de «Cuenta corriente», resta todos los gastos y apunta la diferencia como transferencia con fecha del día 1. Si no sobra nada, no apunta nada.</p>
-    <div class="grupo"><label>Pasar a<select name="destino">${destinos.map((c) => `<option value="${esc(c.id)}" ${c.id === s?.destino ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label></div>
-    <p class="nota">Libreta solo lo apunta: el dinero de verdad lo mueves tú en tu banco.</p>
-    ${s ? '<button type="button" class="borrar" data-a="quitar-sobrante">Dejar de hacerlo</button>' : ''}`,
+  if (datos.cuentas.length < 2) return aviso('Para el ahorro necesitas al menos dos cuentas');
+  const todas = datos.cuentas.map((c) => c.id);
+  const s = datos.sobrante ?? { origen: todas[0], destino: todas[1], ingresos: todas, gastos: todas };
+  const lista = (campo) => `<div class="grupo">${datos.cuentas.map((c) => `<label><span class="cual">${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</span><input type="checkbox" name="${campo}" value="${esc(c.id)}" ${s[campo].includes(c.id) ? 'checked' : ''}></label>`).join('')}</div>`;
+  const form = abrirHoja('Ahorro de fin de mes', `
+    <fieldset><legend>Sumar los ingresos de</legend>${lista('ingresos')}</fieldset>
+    <fieldset><legend>Restar los gastos de</legend>${lista('gastos')}</fieldset>
+    <fieldset><legend>Transferir lo que sobre</legend><div class="grupo"><label>Desde<select name="origen">${opciones(s.origen)}</select></label>
+      <label>Hacia<select name="destino">${opciones(s.destino)}</select></label></div></fieldset>
+    <p class="caja" id="previo" aria-live="polite"></p>
+    <p class="nota">Se apunta con fecha del día 1 del mes siguiente. Si no sobra nada, no se apunta nada. Libreta solo lo apunta: el dinero de verdad lo mueves tú en tu banco.</p>`,
   (f) => {
-    if (!guardar((d) => { d.sobrante = { destino: f.destino.value, desde: s?.desde ?? hoy().slice(0, 7) }; })) return 'No se ha podido guardar.';
-    aviso('Ahorro programado');
+    const nuevo = leer();
+    if (!nuevo.ingresos.length) return 'Elige al menos una cuenta para sumar ingresos.';
+    if (nuevo.origen === nuevo.destino) return 'Elige dos cuentas distintas para transferir.';
+    if (!guardar((d) => { d.sobrante = { ...nuevo, desde: datos.sobrante?.desde ?? hoy().slice(0, 7) }; })) return 'No se ha podido guardar.';
+    aviso('Ahorro de fin de mes activado');
   });
+  const marcadas = (campo) => [...form.querySelectorAll(`[name=${campo}]:checked`)].map((x) => x.value);
+  const leer = () => ({ origen: form.elements.origen.value, destino: form.elements.destino.value, ingresos: marcadas('ingresos'), gastos: marcadas('gastos') });
+  form.onchange = () => {
+    const sobra = sobraAhora(leer());
+    form.querySelector('#previo').textContent = sobra > 0 ? `Con lo que llevas este mes se pasarían ${eur(sobra)}.` : 'Con lo que llevas este mes no sobra nada.';
+  };
+  form.onchange();
 }
 
 function hojaCuenta(c) {
   const actual = c ? saldo(datos, c.id, hoy()) : 0;
-  const usada = c && (datos.sobrante?.destino === c.id || [...datos.movs, ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id));
+  const usada = c && ([datos.sobrante?.origen, datos.sobrante?.destino].includes(c.id) || [...datos.movs, ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id));
   const form = abrirHoja(c ? 'Editar cuenta' : 'Nueva cuenta', `
     <label class="cantidad">Saldo actual en euros<input class="importe" name="saldo" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? aTexto(actual) : ''}"></label>
     <div class="grupo"><label>Nombre<input name="nombre" maxlength="40" autocomplete="off" placeholder="Cuenta corriente" value="${esc(c?.nombre ?? '')}"></label>
@@ -421,7 +439,7 @@ function hojaCuenta(c) {
         <label>Me retiene el 19 %<input type="radio" name="retencion" value="si" ${c?.interes?.retencion === false ? '' : 'checked'}></label>
         <label>Me lo paga íntegro<input type="radio" name="retencion" value="no" ${c?.interes?.retencion === false ? 'checked' : ''}></label></div></fieldset></div>
     ${elegirIcono(c?.icono ?? 'banco', c?.color ?? COLORES[0])}
-    ${c ? usada ? '<p class="nota">No se puede borrar porque tiene movimientos o recibe el ahorro de fin de mes.</p>' : `<button type="button" class="borrar" data-a="borrar-cuenta" data-id="${esc(c.id)}">Borrar cuenta</button>` : ''}`,
+    ${c ? usada ? '<p class="nota">No se puede borrar porque tiene movimientos o se usa en el ahorro de fin de mes.</p>' : `<button type="button" class="borrar" data-a="borrar-cuenta" data-id="${esc(c.id)}">Borrar cuenta</button>` : ''}`,
   (f) => {
     const nombre = f.nombre.value.trim();
     // Si no se toca, el saldo se queda como está, aunque sea negativo.
@@ -436,7 +454,12 @@ function hojaCuenta(c) {
     }
     const ok = guardar((d) => {
       let x = d.cuentas.find((y) => y.id === c?.id);
-      if (!x) d.cuentas.push(x = { id: crypto.randomUUID(), inicial: 0 });
+      if (!x) {
+        x = { id: crypto.randomUUID(), inicial: 0 };
+        // Si el ahorro contaba con todas las cuentas, también con la nueva.
+        if (d.sobrante) for (const l of [d.sobrante.ingresos, d.sobrante.gastos]) if (l.length === d.cuentas.length) l.push(x.id);
+        d.cuentas.push(x);
+      }
       Object.assign(x, { nombre, ...leerIcono(f, 'banco'), inicial: x.inicial + nuevo - actual });
       if (interes) x.interes = interes; else delete x.interes;
     });
@@ -610,7 +633,10 @@ archivo.onchange = async () => {
 
 function borrar(lista, id, pregunta) {
   if (!confirm(pregunta)) return;
-  if (guardar((d) => { d[lista] = d[lista].filter((x) => x.id !== id); })) { hoja.close(); aviso('Borrado'); }
+  if (guardar((d) => {
+    d[lista] = d[lista].filter((x) => x.id !== id);
+    if (lista === 'cuentas' && d.sobrante) for (const l of ['ingresos', 'gastos']) d.sobrante[l] = d.sobrante[l].filter((x) => x !== id);
+  })) { hoja.close(); aviso('Borrado'); }
 }
 
 function abrirMenu(si) {
@@ -637,7 +663,11 @@ const ACCIONES = {
   clase: (b) => { clase = b.tipo; pintar(); },
   estilo: (b) => hojaEstilo(b.tipo, b.cat),
   sobrante: hojaSobrante,
-  'quitar-sobrante': () => { if (guardar((d) => { d.sobrante = null; })) { hoja.close(); aviso('Ya no se hará'); } },
+  'alternar-sobrante': (b, el) => {
+    if (!datos.sobrante) { el.checked = false; return hojaSobrante(); } // se activa al guardar
+    if (guardar((d) => { d.sobrante = null; })) aviso('Ahorro de fin de mes desactivado');
+    else el.checked = true;
+  },
   ordenar: () => { ordenando = !ordenando; pintar(); },
   mover: (b) => {
     guardar((d) => { const i = d.cuentas.findIndex((c) => c.id === b.id); d.cuentas.splice(i + Number(b.n), 0, ...d.cuentas.splice(i, 1)); });

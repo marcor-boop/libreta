@@ -126,7 +126,7 @@ input[type=date], input[type=search] { -webkit-appearance: none; appearance: non
 .compara { margin-top: 6px; padding: 8px 15px; border-radius: 20px; background: var(--sel); font-size: 15px; font-weight: 600; }
 .cuantos { display: grid; justify-items: center; }
 .suman { margin-top: 20px; }
-.suman span { display: flex; align-items: center; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.cual { display: flex; align-items: center; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
 .linea { position: relative; display: flex; height: 130px; margin-top: 10px; }
 .linea svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .linea polyline { stroke: #fff; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
@@ -187,11 +187,11 @@ form label > * { color: var(--tinta); }
 .grupo select { -webkit-appearance: none; appearance: none; padding-right: 18px; background: linear-gradient(45deg, transparent 50%, var(--suave) 50%) right 5px center / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--suave) 50%) right 0 center / 5px 5px no-repeat; }
 .grupo option { color: var(--tinta); background: var(--hoja); }
 input::-webkit-date-and-time-value { text-align: right; }
-.grupo :is([type=checkbox], [type=radio]) { -webkit-appearance: none; appearance: none; flex: none; position: relative; min-height: 0; margin: 0; }
-.grupo [type=checkbox] { width: 52px; height: 32px; border-radius: 16px; background: var(--raya); transition: background .2s; }
-.grupo [type=checkbox]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px #0004; transition: transform .2s; }
-.grupo [type=checkbox]:checked { background: #34c759; }
-.grupo [type=checkbox]:checked::before { transform: translateX(20px); }
+:is(.grupo, .interruptor) :is([type=checkbox], [type=radio]) { -webkit-appearance: none; appearance: none; flex: none; position: relative; min-height: 0; margin: 0; }
+:is(.grupo, .interruptor) [type=checkbox] { width: 52px; height: 32px; border-radius: 16px; background: var(--raya); transition: background .2s; }
+:is(.grupo, .interruptor) [type=checkbox]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px #0004; transition: transform .2s; }
+:is(.grupo, .interruptor) [type=checkbox]:checked { background: #34c759; }
+:is(.grupo, .interruptor) [type=checkbox]:checked::before { transform: translateX(20px); }
 .grupo [type=radio] { width: 9px; height: 16px; margin-right: 6px; border: solid var(--acento); border-width: 0 2.5px 2.5px 0; transform: rotate(42deg) translate(-2px, -2px); opacity: 0; }
 .grupo [type=radio]:checked { opacity: 1; }
 fieldset { border: 0; padding: 0; margin: 0; }
@@ -219,7 +219,9 @@ body:has(#cerrojo[open]) > :not(#cerrojo) { visibility: hidden; }
 #cerrojo h2 { font-size: 26px; }
 #cerrojo form { width: 100%; gap: 0; }
 #cerrojo .enlace { margin: 0; }
-.grupo [type=checkbox]:disabled { opacity: .45; }
+:is(.grupo, .interruptor) [type=checkbox]:disabled { opacity: .45; }
+.interruptor { min-height: 44px; cursor: pointer; }
+.interruptor input { border: 0; padding: 0; }
 #tasas { display: grid; gap: 18px; }
 .doce { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .doce button { min-height: 54px; border-radius: 16px; background: var(--hoja); text-transform: capitalize; }

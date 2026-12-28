@@ -133,12 +133,11 @@ export function porCategoria(movs, tipo) {
   return [...t].sort((x, y) => y[1] - x[1]);
 }
 
-// Para el ahorro de fin de mes: restan todos los gastos, pero solo suman los ingresos de «Cuenta corriente».
-export const esCorriente = (c) => ` ${normalizar(c.nombre)} `.includes(' cuenta corriente ');
-export function resumenSobrante(datos, movs) {
-  const ids = new Set(datos.cuentas.filter(esCorriente).map((c) => c.id));
-  return { ingresos: total(movs.filter((m) => ids.has(m.cuenta)), 'ingreso'), gastos: total(movs, 'gasto') };
-}
+// Ahorro de fin de mes: { origen, destino, ingresos, gastos, desde }. Suma los ingresos de unas cuentas y resta los gastos de otras.
+export const resumenSobrante = (s, movs) => ({
+  ingresos: total(movs.filter((m) => s.ingresos.includes(m.cuenta)), 'ingreso'),
+  gastos: total(movs.filter((m) => s.gastos.includes(m.cuenta)), 'gasto'),
+});
 
 // TIN y TAE en centésimas de punto (2,50 % = 250), con abono mensual.
 export const taeDeTin = (tin) => Math.round(((1 + tin / 120000) ** 12 - 1) * 10000);
@@ -162,17 +161,16 @@ export function aplicarIntereses(datos, hoy) {
   return nuevos;
 }
 
-// Cierra los meses terminados: primero los intereses y, el día 1, pasa lo que sobró de la cuenta corriente a `sobrante.destino`.
+// Cierra los meses terminados: primero los intereses y, el día 1, pasa lo que sobró de `sobrante.origen` a `sobrante.destino`.
 export function aplicarMeses(datos, hoy) {
   const s = datos.sobrante;
   let nuevos = 0;
   for (; s && s.desde < hoy.slice(0, 7); s.desde = moverMes(s.desde, 1)) {
     const fecha = `${moverMes(s.desde, 1)}-01`;
     aplicarIntereses(datos, fecha);
-    const { ingresos, gastos } = resumenSobrante(datos, datos.movs.filter((m) => m.fecha.startsWith(s.desde)));
-    const origen = datos.cuentas.find(esCorriente)?.id;
-    if (ingresos <= gastos || origen === s.destino) continue;
-    datos.movs.push({ id: crypto.randomUUID(), tipo: 'transferencia', importe: ingresos - gastos, cuenta: origen, destino: s.destino, desc: 'Ahorro de fin de mes', fecha });
+    const { ingresos, gastos } = resumenSobrante(s, datos.movs.filter((m) => m.fecha.startsWith(s.desde)));
+    if (ingresos <= gastos) continue;
+    datos.movs.push({ id: crypto.randomUUID(), tipo: 'transferencia', importe: ingresos - gastos, cuenta: s.origen, destino: s.destino, desc: 'Ahorro de fin de mes', fecha });
     nuevos++;
   }
   aplicarIntereses(datos, hoy);
@@ -229,7 +227,15 @@ export function validar(d) {
     return Object.hasOwn(CATEGORIAS, tipo) && cat(c);
   }));
   exige(Object.entries(d.estilos).every(([k, e]) => Object.hasOwn(CATEGORIAS, k.split(':')[0]) && e && esTexto(e.icono) && color(e.color)));
-  exige(d.sobrante === null || (ids.has(d.sobrante.destino) && esFecha(`${d.sobrante.desde}-01`)));
+  // Antes salía siempre de «Cuenta corriente», con sus ingresos y los gastos de todas: se convierte tal cual.
+  if (d.sobrante && d.sobrante.origen === undefined) {
+    const corrientes = d.cuentas.filter((c) => ` ${normalizar(c.nombre)} `.includes(' cuenta corriente ')).map((c) => c.id);
+    exige(ids.has(d.sobrante.destino));
+    d.sobrante = corrientes.length && corrientes[0] !== d.sobrante.destino ? { ...d.sobrante, origen: corrientes[0], ingresos: corrientes, gastos: [...ids] } : null;
+  }
+  const s = d.sobrante;
+  exige(s === null || (ids.has(s.origen) && ids.has(s.destino) && s.origen !== s.destino && esFecha(`${s.desde}-01`) &&
+    [s.ingresos, s.gastos].every((l) => Array.isArray(l) && new Set(l).size === l.length && l.every((id) => ids.has(id)))));
   return d;
 }
 
@@ -251,7 +257,8 @@ export function aCSV(datos, hoy) {
     ...datos.frecuentes.map((f) => ({ registro: 'frecuente', ...op(f), fecha: f.inicio, repite: f.cada, hechos: f.n })),
     ...Object.entries(datos.reglas).map(([id, categoria]) => ({ registro: 'regla', id, categoria })),
     ...Object.entries(datos.estilos).map(([id, e]) => ({ registro: 'estilo', id, ...e })),
-    ...(datos.sobrante ? [{ registro: 'sobrante', ...datos.sobrante }] : []),
+    ...(datos.sobrante ? [{ registro: 'sobrante', cuenta: datos.sobrante.origen, destino: datos.sobrante.destino, desde: datos.sobrante.desde,
+      descripcion: JSON.stringify(datos.sobrante.ingresos), categoria: JSON.stringify(datos.sobrante.gastos) }] : []),
   ];
   const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
   // El BOM inicial hace que Excel muestre bien los acentos.
@@ -281,7 +288,7 @@ export function deCSV(texto) {
     else if (x.registro === 'frecuente') d.frecuentes.push({ ...op, cada: x.repite, inicio: fecha, n: /^\d+$/.test(x.hechos) ? Number(x.hechos) : NaN });
     else if (x.registro === 'regla') d.reglas[x.id] = x.categoria;
     else if (x.registro === 'estilo') d.estilos[x.id] = { icono: x.icono, color: x.color };
-    else if (x.registro === 'sobrante') d.sobrante = { destino: x.destino, desde: x.desde };
+    else if (x.registro === 'sobrante') d.sobrante = { destino: x.destino, desde: x.desde, ...(x.cuenta && { origen: x.cuenta, ingresos: JSON.parse(x.descripcion), gastos: JSON.parse(x.categoria) }) };
     else throw new Error('Hay una fila desconocida.');
   }
   return validar(d);
