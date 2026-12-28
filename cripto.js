@@ -9,6 +9,8 @@ export async function crearLlave(contrasena, sal = a64(crypto.getRandomValues(ne
   return { sal, clave: a64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: de64(sal), iterations: VUELTAS }, base, 256)) };
 }
 
+export const esContrasena = async (texto, llave) => (await crearLlave(texto, llave.sal)).clave === llave.clave;
+
 const importar = (llave, uso) => crypto.subtle.importKey('raw', de64(llave.clave), 'AES-GCM', false, [uso]);
 
 export async function cifrar(texto, llave) {

@@ -1,5 +1,5 @@
 import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esCorriente, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
-import { cifrar, crearLlave, descifrar, esCopia } from './cripto.js';
+import { cifrar, crearLlave, descifrar, esContrasena, esCopia } from './cripto.js';
 import { COLORES, ICONOS, icono, insignia, ultimoEmoji } from './iconos.js';
 
 const CLAVE = 'libreta-datos';
@@ -7,6 +7,7 @@ const CLAVE_COPIA = 'libreta-copia'; // fecha de la última copia
 const CLAVE_DESDE = 'libreta-desde'; // primer uso: cuenta el primer mes sin copia
 const CLAVE_NOMBRE = 'libreta-nombre';
 const CLAVE_LLAVE = 'libreta-llave'; // para cifrar las copias; la contraseña no se guarda
+const CLAVE_CERROJO = 'libreta-cerrojo'; // bloqueo al entrar: { id } de Face ID, o id nulo si solo hay contraseña
 const CLAVE_DANADO = 'libreta-datos-danados';
 const CLAVE_FUERA = 'libreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
 const CLAVE_TEMA = 'libreta-tema'; // lo aplica tema.js antes de pintar
@@ -15,7 +16,7 @@ const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferen
 const CADA = { semana: 'Cada semana', mes: 'Cada mes', año: 'Cada año' };
 
 const $ = (s) => document.querySelector(s);
-const vista = $('#vista'), hoja = $('#hoja'), menu = $('#menu'), archivo = $('#archivo');
+const vista = $('#vista'), hoja = $('#hoja'), menu = $('#menu'), cerrojo = $('#cerrojo'), archivo = $('#archivo');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const euros = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
 const eur = (c) => euros.format(c / 100);
@@ -254,13 +255,18 @@ const VISTAS = {
   },
 };
 
+function mostrarHoja() {
+  if (!hoja.open) hoja.showModal();
+  if (cerrojo.open) { cerrojo.close(); cerrojo.showModal(); } // el bloqueo siempre queda encima
+}
+
 function hojaMes(anio) {
   hoja.innerHTML = `<div class="cab"><button class="enlace" data-a="elegir-mes" data-anio="${anio - 1}" aria-label="Año anterior">${flecha('M15 5l-7 7 7 7')}</button><h2 id="titulo">${anio}</h2>
     <button class="enlace" data-a="elegir-mes" data-anio="${anio + 1}" aria-label="Año siguiente">${flecha('M9 5l7 7-7 7')}</button></div>
     <div class="doce">${Array.from({ length: 12 }, (_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`).map((m) => `<button data-a="poner-mes" data-mes="${m}" ${m === mes ? 'aria-current="true"' : ''} ${tab === 'inicio' && m > hoy().slice(0, 7) ? 'disabled style="opacity:.35"' : ''}>${fechaTexto(`${m}-01`, { month: 'long' })}</button>`).join('')}</div>
     ${tab === 'inicio' && datos.cuentas.length > 1 ? `<fieldset class="suman"><legend>Cuentas que suman en Inicio</legend><div class="grupo">${datos.cuentas.map((c) => `<label><span>${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</span><input type="checkbox" name="suma" value="${esc(c.id)}" ${enInicio().includes(c) ? 'checked' : ''}></label>`).join('')}</div></fieldset>` : ''}
     <button class="secundario" data-a="cerrar">Listo</button>`;
-  if (!hoja.open) hoja.showModal();
+  mostrarHoja();
 }
 
 function pintar() {
@@ -296,7 +302,7 @@ function abrirHoja(titulo, cuerpo, alGuardar, boton = 'Guardar') {
       enviar.disabled = false;
     }
   };
-  if (!hoja.open) hoja.showModal();
+  mostrarHoja();
   hoja.scrollTop = 0;
   return form;
 }
@@ -451,6 +457,8 @@ function hojaAjustes() {
   const form = abrirHoja('Ajustes', `
     <div class="grupo"><label>Tu nombre<input name="nombre" maxlength="30" autocomplete="given-name" value="${esc(localStorage.getItem(CLAVE_NOMBRE) ?? '')}"></label></div>
     <fieldset><legend>Color de la app</legend><div class="temas">${Object.entries(TEMAS).map(([t, n]) => `<button type="button" data-a="tema" data-tema="${t}" aria-pressed="${t === document.documentElement.dataset.tema}"><i></i>${n}</button>`).join('')}</div></fieldset>
+    <div><div class="grupo"><label>Pedir Face ID al entrar<input type="checkbox" name="cerrojo" ${cerradura() ? 'checked' : ''} ${lista ? '' : 'disabled'}></label></div>
+      <p class="nota bajo">${!lista ? 'Para activarlo, primero elige una contraseña aquí abajo. Servirá si Face ID falla.' : cerradura() && !cerradura().id ? 'Ahora se pide solo la contraseña. Para usar Face ID, desactívalo y vuelve a activarlo.' : 'Si Face ID falla, podrás entrar con tu contraseña de Libreta.'}</p></div>
     <section class="caja"><h2 class="lema">Copia de seguridad</h2>
       <p class="hueco">${lista ? `El archivo va cifrado: sin tu contraseña no se puede leer. Guárdalo en Archivos, dentro de iCloud Drive. ${ultima ? `Última copia: ${fechaTexto(ultima, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aún no has hecho ninguna.'}` : 'Primero elige una contraseña. Sin ella nadie podrá leer tus copias.'}</p>
       ${lista ? '<button type="button" class="secundario" data-a="copia">Guardar copia</button>' : ''}
@@ -458,12 +466,91 @@ function hojaAjustes() {
       <button type="button" class="secundario" data-a="restaurar">Importar una copia</button></section>`,
   () => {}, null);
   // Se guarda al salir del campo, para no perderlo si se pulsa otro botón de esta hoja.
+  form.elements.cerrojo.onchange = (e) => (e.target.checked ? activarCerrojo() : quitarCerrojo());
   form.elements.nombre.onchange = (e) => { localStorage.setItem(CLAVE_NOMBRE, e.target.value.trim()); pintar(); };
 }
 
+// ---- Bloqueo al entrar ----
+const cerradura = () => (llave() ? JSON.parse(localStorage.getItem(CLAVE_CERROJO)) : null);
+const a64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+const de64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const azar = () => crypto.getRandomValues(new Uint8Array(32));
+
+// Face ID lo comprueba el propio iPhone; no interviene ningún servidor.
+async function activarCerrojo() {
+  let id = null;
+  try {
+    const c = await navigator.credentials.create({ publicKey: {
+      challenge: azar(), rp: { name: 'Libreta' },
+      user: { id: new TextEncoder().encode('libreta'), name: 'Libreta', displayName: 'Libreta' }, // fijo: al reactivar sustituye a la anterior
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000,
+    } });
+    id = a64(c.rawId);
+  } catch {
+    if (!confirm('No se ha podido activar Face ID. ¿Quieres que Libreta pida solo tu contraseña al entrar?')) return hojaAjustes();
+  }
+  localStorage.setItem(CLAVE_CERROJO, JSON.stringify({ id }));
+  hojaAjustes();
+  aviso('Bloqueo activado');
+}
+function quitarCerrojo() {
+  localStorage.removeItem(CLAVE_CERROJO);
+  hojaAjustes();
+  aviso('Bloqueo desactivado');
+}
+
+let peticion = null, ultimaPeticion = 0;
+async function pedirCara(tocado) {
+  peticion?.abort();
+  const esta = peticion = new AbortController();
+  try {
+    const r = await navigator.credentials.get({ signal: esta.signal, publicKey: {
+      challenge: azar(), allowCredentials: [{ type: 'public-key', id: de64(cerradura().id), transports: ['internal'] }], userVerification: 'required', timeout: 60000,
+    } });
+    // Bit 4: el iPhone ha comprobado que eres tú, no solo que has tocado la pantalla.
+    if (!(new Uint8Array(r.response.authenticatorData)[32] & 4)) throw new Error('Sin verificar');
+    abrirCerrojo();
+  } catch {
+    if (tocado && peticion === esta) cerrojo.querySelector('.error').textContent = 'No se ha podido comprobar. Inténtalo otra vez o usa tu contraseña.';
+  } finally {
+    if (peticion === esta) { peticion = null; ultimaPeticion = Date.now(); }
+  }
+}
+// Al volver a la app se pide solo, salvo que se acabe de cancelar o se esté escribiendo la contraseña.
+function pedirSolo() {
+  if (cerrojo.open && cerradura()?.id && !peticion && $('#con-clave').hidden && Date.now() - ultimaPeticion > 1500) pedirCara(false);
+}
+function bloquear() {
+  const c = cerradura();
+  if (!c || cerrojo.open) return;
+  cerrojo.innerHTML = `${icono('candado')}<h2 id="cerrado">Libreta está bloqueada</h2>
+    ${c.id ? '<button class="principal" data-a="cara">Entrar con Face ID</button><button class="enlace" data-a="usar-clave">Usar contraseña</button>' : ''}
+    <form id="con-clave" novalidate ${c.id ? 'hidden' : ''}><div class="grupo"><label>Contraseña<input type="password" name="clave" autocomplete="current-password"></label></div><button class="principal">Entrar</button></form>
+    <p class="error" role="alert"></p>`;
+  $('#con-clave').onsubmit = async (e) => {
+    e.preventDefault();
+    const boton = e.target.querySelector('button');
+    if (boton.disabled) return;
+    boton.disabled = true;
+    const bien = await esContrasena(e.target.elements.clave.value, llave());
+    boton.disabled = false;
+    if (bien) abrirCerrojo();
+    else cerrojo.querySelector('.error').textContent = 'La contraseña no es correcta.';
+  };
+  cerrojo.showModal();
+}
+function abrirCerrojo() {
+  peticion?.abort();
+  cerrojo.close();
+  cerrojo.innerHTML = '';
+}
+cerrojo.addEventListener('cancel', (e) => e.preventDefault());
+cerrojo.addEventListener('close', () => { if (cerrojo.innerHTML && !cerrojo.open) cerrojo.showModal(); }); // cerrado sin desbloquear
+
 function hojaContrasena() {
-  abrirHoja('Contraseña de las copias', `
-    <p>Apúntala en un lugar seguro, como la app Contraseñas. <b>Si la olvidas, nadie podrá recuperar tus copias.</b></p>
+  abrirHoja('Contraseña de Libreta', `
+    <p>Protege tus copias y sirve para entrar si activas el bloqueo. Apúntala en un lugar seguro, como la app Contraseñas. <b>Si la olvidas, nadie podrá recuperar tus copias ni entrar si Face ID falla.</b></p>
     <div class="grupo"><label>Contraseña<input type="password" name="una" placeholder="10 caracteres o más" autocomplete="new-password"></label>
     <label>Repítela<input type="password" name="dos" autocomplete="new-password"></label></div>
     <p class="nota">Las copias que ya tengas seguirán usando la contraseña anterior.</p>`,
@@ -472,7 +559,7 @@ function hojaContrasena() {
     if (f.una.value !== f.dos.value) return 'Las dos contraseñas no coinciden.';
     localStorage.setItem(CLAVE_LLAVE, JSON.stringify(await crearLlave(f.una.value)));
     hojaAjustes();
-    aviso('Contraseña guardada. Ya puedes hacer la copia.');
+    aviso('Contraseña guardada');
   });
 }
 
@@ -576,6 +663,8 @@ const ACCIONES = {
   'borrar-mov': (b) => borrar('movs', b.id, '¿Borrar este movimiento? No se puede deshacer.'),
   'borrar-frec': (b) => borrar('frecuentes', b.id, '¿Dejar de repetirlo? Los movimientos ya apuntados se conservan.'),
   'borrar-cuenta': (b) => borrar('cuentas', b.id, '¿Borrar esta cuenta? No se puede deshacer.'),
+  cara: () => pedirCara(true),
+  'usar-clave': (b, el) => { peticion?.abort(); el.hidden = true; $('#con-clave').hidden = false; cerrojo.querySelector('input').focus(); },
   ajustes: hojaAjustes,
   contrasena: hojaContrasena,
   copia: hacerCopia,
@@ -585,7 +674,7 @@ const ACCIONES = {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (b?.dataset.a !== 'menu') abrirMenu(false);
-  if (b && !(ilegible && !['restaurar', 'cerrar'].includes(b.dataset.a))) ACCIONES[b.dataset.a](b.dataset, b);
+  if (b && !(ilegible && !['restaurar', 'cerrar', 'cara', 'usar-clave'].includes(b.dataset.a))) ACCIONES[b.dataset.a](b.dataset, b);
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') abrirMenu(false); });
 vista.addEventListener('input', (e) => {
@@ -623,7 +712,8 @@ hoja.addEventListener('input', (e) => {
 });
 // iOS mantiene la app en memoria varios días: al volver se pasa al mes nuevo y se revisan los frecuentes.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) return bloquear(); // al salir, para que no se vea nada al volver
+  pedirSolo();
   const m = hoy().slice(0, 7);
   if (mes === mesActual) mes = m;
   mesActual = m;
@@ -637,6 +727,8 @@ try {
   ilegible = true;
 }
 if (!localStorage.getItem(CLAVE_DESDE)) localStorage.setItem(CLAVE_DESDE, hoy());
+bloquear();
 if (ilegible) pintar(); else ponerAlDia();
+pedirSolo();
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js');

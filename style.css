@@ -48,6 +48,7 @@ p { margin: 0; }
 .cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; }
 .enlace { color: var(--acento); min-height: 44px; min-width: 44px; margin: -8px 0; white-space: nowrap; }
 .nota { color: var(--suave); font-size: 15px; }
+.bajo { margin: 8px 16px 0; }
 .hueco { color: var(--suave); padding: 12px 0 2px; }
 
 .heroe, .queda { background: linear-gradient(155deg, var(--heroe1), var(--heroe2)); color: #fff; }
@@ -211,6 +212,14 @@ legend { margin-bottom: 6px; padding: 0; }
 .temas button { background: var(--fondo); color: var(--tinta); border: 1px solid var(--raya); border-radius: 16px; padding: 8px 8px 7px; font-size: 14px; }
 .temas i { display: block; height: 34px; border-radius: 10px; margin-bottom: 5px; background: linear-gradient(155deg, var(--heroe1), var(--heroe2)); }
 .temas [aria-pressed=true] { outline: 3px solid var(--acento); outline-offset: 1px; }
+/* 100lvh: al abrir, iOS da una ventana más corta que la pantalla. Lo de detrás se oculta del todo. */
+#cerrojo[open] { display: grid; align-content: center; justify-items: center; gap: 18px; inset: 0; margin: 0; max-width: none; height: 100lvh; max-height: none; border-radius: 0; padding: 24px max(24px, calc(50vw - 180px)); background: var(--fondo); text-align: center; animation: none; }
+body:has(#cerrojo[open]) > :not(#cerrojo) { visibility: hidden; }
+#cerrojo .ico { width: 52px; height: 52px; stroke: var(--acento); }
+#cerrojo h2 { font-size: 26px; }
+#cerrojo form { width: 100%; gap: 0; }
+#cerrojo .enlace { margin: 0; }
+.grupo [type=checkbox]:disabled { opacity: .45; }
 #tasas { display: grid; gap: 18px; }
 .doce { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .doce button { min-height: 54px; border-radius: 16px; background: var(--hoja); text-transform: capitalize; }
