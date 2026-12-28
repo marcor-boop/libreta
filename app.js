@@ -1,4 +1,4 @@
-import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, buscar, categorias, deCSV, esCorriente, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenInicio, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
+import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, burbujas, buscar, categorias, deCSV, esCorriente, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenSobrante, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
 import { cifrar, crearLlave, descifrar, esCopia } from './cripto.js';
 import { COLORES, ICONOS, icono, insignia, ultimoEmoji } from './iconos.js';
 
@@ -8,6 +8,7 @@ const CLAVE_DESDE = 'libreta-desde'; // primer uso: cuenta el primer mes sin cop
 const CLAVE_NOMBRE = 'libreta-nombre';
 const CLAVE_LLAVE = 'libreta-llave'; // para cifrar las copias; la contraseña no se guarda
 const CLAVE_DANADO = 'libreta-datos-danados';
+const CLAVE_FUERA = 'libreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
 const CLAVE_TEMA = 'libreta-tema'; // lo aplica tema.js antes de pintar
 const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
@@ -31,6 +32,7 @@ let tab = 'inicio';
 let mes = hoy().slice(0, 7);
 let mesActual = mes;
 let filtro = new Set(); // vacío = todas las cuentas
+let clase = 'gasto'; // lo que muestra Análisis
 let busca = '';
 let todosFrecuentes = false;
 let ordenando = false;
@@ -73,12 +75,25 @@ const recientes = (l) => l.map((m, i) => [m, i]).sort(([a, i], [b, j]) => b.fech
 const delMes = (m) => datos.movs.filter((x) => x.fecha.startsWith(m));
 const hechos = (l) => l.filter((m) => m.fecha <= hoy());
 
+// Las cuentas que suman en Inicio. Si no queda ninguna, suman todas.
+function enInicio() {
+  let fuera = [];
+  try { fuera = JSON.parse(localStorage.getItem(CLAVE_FUERA)) ?? []; } catch { /* preferencia dañada: suman todas */ }
+  const dentro = datos.cuentas.filter((c) => !fuera.includes(c.id));
+  return dentro.length ? dentro : datos.cuentas;
+}
+// Los movimientos ya hechos del mes que cuentan en la pestaña abierta.
+function contados(m = mes) {
+  const ids = tab === 'inicio' ? new Set(enInicio().map((c) => c.id)) : filtro;
+  return hechos(delMes(m)).filter((x) => !ids.size || ids.has(x.cuenta));
+}
+
 const corta = (f) => fechaTexto(f, { day: 'numeric', month: 'short' });
 
 function filaMov(m, pie, a = 'editar-mov') {
   const trans = m.tipo === 'transferencia';
   const [ico, color] = trans ? ['transferencia', 'var(--suave)'] : estiloCategoria(m.tipo, m.cat, datos.estilos);
-  return `<li><button class="item" data-a="${a}" data-id="${esc(m.id)}">${insignia(ico, color)}<span class="fila">
+  return `<li><button type="button" class="item" data-a="${a}" data-id="${esc(m.id)}">${insignia(ico, color)}<span class="fila">
     <span class="txt"><b>${esc(m.desc || (trans ? 'Transferencia' : m.cat))}</b><small>${esc(pie)}</small></span>
     <span class="imp ${m.tipo}">${m.tipo === 'ingreso' ? '+' : trans ? '' : '−'}${eur(m.importe)}</span></span></button></li>`;
 }
@@ -101,7 +116,7 @@ const dosTotales = ({ ingresos, gastos }) => `<div class="dos"><div><span>Ingres
 const copiaPendiente = () => datos.cuentas.length && ocurrencia({ inicio: localStorage.getItem(CLAVE_COPIA) ?? localStorage.getItem(CLAVE_DESDE) ?? hoy(), cada: 'mes' }, 1) <= hoy();
 
 function graficoDias() {
-  const dias = gastosPorDia(hechos(delMes(mes)), mes);
+  const dias = gastosPorDia(contados(), mes);
   const max = Math.max(...dias, 1);
   const dia = mes === hoy().slice(0, 7) ? Number(hoy().slice(8)) : 0;
   const ult = dias.length;
@@ -113,23 +128,34 @@ function graficoDias() {
 const porciento = (v, total) => `${Math.round(v / total * 100)} %`;
 const barras = (tipo, cats, total) => `<ul class="lista">${cats.map(([c, v]) => {
   const [ico, color] = estiloCategoria(tipo, c, datos.estilos);
-  return `<li><button class="item" data-a="estilo" data-tipo="${tipo}" data-cat="${esc(c)}" aria-label="${esc(c)}: ${eur(v)}, ${porciento(v, total)}. Cambiar icono">${insignia(ico, color)}<span class="barra"><span><b>${esc(c)}</b><span class="imp">${eur(v)}</span></span>
+  return `<li><button class="item" data-a="categoria" data-tipo="${tipo}" data-cat="${esc(c)}" aria-label="${esc(c)}: ${eur(v)}, ${porciento(v, total)}. Ver movimientos">${insignia(ico, color)}<span class="barra"><span><b>${esc(c)}</b><span class="imp">${eur(v)}</span></span>
     <span><i style="--c:${color};width:calc((100% - 58px) * ${v / cats[0][1]})"></i><small>${porciento(v, total)}</small></span></span></button></li>`;
 }).join('')}</ul>`;
 
-// Las cinco mayores y el resto junto; los nombres y cifras van en la lista de debajo.
-function rosco(tipo, cats, total) {
-  const partes = cats.slice(0, 5).map(([c, v]) => [estiloCategoria(tipo, c, datos.estilos)[1], v]);
-  const resto = cats.slice(5).reduce((s, [, v]) => s + v, 0);
-  if (resto) partes.push(['var(--suave)', resto]);
-  let gira = 0;
-  const arcos = partes.map(([color, v]) => {
-    const p = v / total * 100, hueco = partes.length > 1 ? 1 : 0;
-    const arco = `<circle cx="50" cy="50" r="41" pathLength="100" style="--c:${color}" stroke-dasharray="${Math.max(p - hueco, 0.5)} 100" stroke-dashoffset="${-gira}"/>`;
-    gira += p;
-    return arco;
-  }).join('');
-  return `<div class="rosco"><svg viewBox="0 0 100 100" aria-hidden="true">${arcos}</svg><p><span>${tipo === 'gasto' ? 'Donde más gastas' : 'Lo que más entra'}</span><b>${porciento(cats[0][1], total)}</b><span>${esc(cats[0][0])}</span></p></div>`;
+// Un círculo por categoría, las siete mayores y el resto junto. El tamaño va con el importe.
+function globos(tipo, cats) {
+  const partes = cats.length > 8 ? cats.slice(0, 7) : cats;
+  const lista = partes.map(([c, v]) => [c, v, ...estiloCategoria(tipo, c, datos.estilos)]);
+  if (cats.length > 8) lista.push(['', cats.slice(7).reduce((s, [, v]) => s + v, 0), 'caja', '#a9b8ae']);
+  lista.sort((a, b) => b[1] - a[1]);
+  const { alto, circulos } = burbujas(lista.map(([, v]) => v));
+  return `<div class="globos" style="aspect-ratio:100/${alto}">${lista.map(([c, v, ico, color], i) => {
+    const { x, y, r } = circulos[i];
+    const cifra = v < 1000 ? eur(v) : `${Math.round(v / 100).toLocaleString('es-ES', { useGrouping: 'always' })} €`;
+    // Medidas en % del ancho (cqw): el texto encoge con el círculo y con lo larga que sea la cifra.
+    const letra = Math.min(r * 0.34, r * 1.6 / (cifra.length * 0.6));
+    return `<button ${c ? `data-a="categoria" data-tipo="${tipo}" data-cat="${esc(c)}"` : 'disabled'} aria-label="${esc(c || 'Resto de categorías')}: ${eur(v)}" style="--c:${color};left:${x - r}%;top:${(y - r) / alto * 100}%;width:${2 * r}%;font-size:${letra}cqw;--ancho:${r * 1.7}cqw">${icono(ico)}<b>${cifra}</b>${r > 13 ? `<span>${esc(c || 'Resto')}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+
+// Compara con el mes anterior hasta el mismo día; un mes terminado se compara entero.
+function comparacion(tipo, total) {
+  if (mes > hoy().slice(0, 7)) return '';
+  const previo = moverMes(mes, -1), actual = mes === hoy().slice(0, 7);
+  const antes = resumen(contados(previo).filter((m) => !actual || m.fecha.slice(8) <= hoy().slice(8)))[tipo === 'gasto' ? 'gastos' : 'ingresos'];
+  if (!antes) return '';
+  const cambio = total - antes;
+  return `<p class="compara">${cambio ? `${eur(Math.abs(cambio))} ${cambio > 0 ? 'más' : 'menos'} que` : 'Lo mismo que'} ${actual ? 'a estas alturas de' : 'en'} ${nombreMes(previo).split(' ')[0]}</p>`;
 }
 
 function graficoMeses() {
@@ -169,7 +195,8 @@ function resultados() {
 const VISTAS = {
   inicio() {
     const actual = mes === hoy().slice(0, 7);
-    const r = resumenInicio(datos, hechos(delMes(mes)));
+    const r = resumen(contados());
+    const suman = enInicio();
     const quedan = gastosPorDia([], mes).length - Number(hoy().slice(8));
     const ultimos = recientes(hechos(delMes(mes))).slice(0, 3);
     const frec = datos.frecuentes.map((f) => [ocurrencia(f, f.n), f]).sort(([a], [b]) => a.localeCompare(b));
@@ -177,12 +204,10 @@ const VISTAS = {
     const instalar = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches
       ? '<section class="caja"><b>Instálala antes de meter tus datos</b><p class="nota">En Safari, pulsa Compartir y luego «Añadir a pantalla de inicio». Ábrela siempre desde ese icono: lo que apuntes aquí no pasa a la app instalada.</p></section>' : '';
     const nombre = localStorage.getItem(CLAVE_NOMBRE);
-    const falta = datos.cuentas.length && !datos.cuentas.some(esCorriente);
-    const cats = porCategoria(hechos(delMes(mes)), 'gasto');
+    const cats = porCategoria(contados(), 'gasto');
     return `${cabecera(`Bienvenido${nombre ? `, ${esc(nombre)}` : ''}`)}
       ${instalar}<section class="heroe toque" data-a="ver-mes"><div class="cab">${selectorMes(true)}${actual ? `<span class="nota">${quedan ? `Queda${quedan === 1 ? '' : 'n'} ${quedan} día${quedan === 1 ? '' : 's'}` : 'Último día'}</span>` : ''}</div>
-        <button class="cuerpo" data-a="ver-mes"><span class="nota">${actual ? 'Te queda' : 'Te quedó'}</span>${cifra(r.ingresos - r.gastos)}${graficoDias()}${dosTotales(r)}<span class="nota pie">Ver los movimientos del mes</span></button></section>
-      ${falta ? '<p class="caja nota">Aquí solo suman los ingresos de tu «Cuenta corriente». Ponle ese nombre a la cuenta donde cobras.</p>' : ''}
+        <button class="cuerpo" data-a="ver-mes"><span class="nota">${actual ? 'Te queda' : 'Te quedó'}${suman.length < datos.cuentas.length ? ` en ${esc(suman.map((c) => c.nombre).join(', '))}` : ''}</span>${cifra(r.ingresos - r.gastos)}${graficoDias()}${dosTotales(r)}<span class="nota pie">Ver los movimientos del mes</span></button></section>
       ${copiaPendiente() ? '<section class="caja"><b>Toca la copia de este mes</b><button class="secundario" data-a="ajustes">Hacer la copia</button></section>' : ''}
       ${!datos.cuentas.length ? sinCuentas() : `<section class="caja"><div class="cab"><h2 class="lema">Últimos movimientos</h2>${ultimos.length ? '<button class="enlace" data-a="tab" data-tab="movimientos">Ver todos</button>' : ''}</div>
         ${ultimos.length ? `<ul class="lista">${ultimos.map((m) => filaMov(m, `${m.cat ?? donde(m)} · ${corta(m.fecha)}`)).join('')}</ul>` : '<p class="hueco">Pulsa + para apuntar el primero.</p>'}</section>
@@ -201,7 +226,7 @@ const VISTAS = {
     const ordenar = (c, i) => `<span class="orden"><button data-a="mover" data-id="${esc(c.id)}" data-n="-1" aria-label="Subir ${esc(c.nombre)}" ${i ? '' : 'disabled'}>${flecha('M6 15l6-6 6 6')}</button><button data-a="mover" data-id="${esc(c.id)}" data-n="1" aria-label="Bajar ${esc(c.nombre)}" ${i < datos.cuentas.length - 1 ? '' : 'disabled'}>${flecha('M6 9l6 6 6-6')}</button></span>`;
     const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
-    const r = resumenInicio(datos, hechos(delMes(hoy().slice(0, 7))));
+    const r = resumenSobrante(datos, hechos(delMes(hoy().slice(0, 7))));
     return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
@@ -213,19 +238,19 @@ const VISTAS = {
 
   analisis() {
     filtro = new Set([...filtro].filter(cuenta));
-    const movs = hechos(delMes(mes)).filter((m) => !filtro.size || filtro.has(m.cuenta));
+    const movs = contados();
     const r = resumen(movs);
-    const bloque = (tipo, titulo, total) => {
-      const cats = porCategoria(movs, tipo);
-      return `<section class="caja"><div class="cab"><h2 class="lema">${titulo}</h2><span class="imp">${eur(total)}</span></div>
-        ${cats.length ? rosco(tipo, cats, total) + barras(tipo, cats, total)
-          : nada('grafica', `Sin ${titulo.toLowerCase()} en ${nombreMes(mes)}.`)}</section>`;
-    };
+    const titulo = clase === 'gasto' ? 'Gastos' : 'Ingresos', total = clase === 'gasto' ? r.gastos : r.ingresos;
+    const cats = porCategoria(movs, clase);
     return `${cabecera('Análisis')}<section class="heroe">${selectorMes()}${dosTotales(r)}</section>
       <div class="fichas" role="group" aria-label="Cuentas"><button data-a="filtro" data-id="" aria-pressed="${!filtro.size}">Todas</button>${datos.cuentas.map((c) => `<button data-a="filtro" data-id="${esc(c.id)}" aria-pressed="${filtro.has(c.id)}">${icono(c.icono, colorCuenta(c))}<span>${esc(c.nombre)}</span></button>`).join('')}</div>
-      ${bloque('gasto', 'Gastos', r.gastos)}${bloque('ingreso', 'Ingresos', r.ingresos)}
+      <div class="tramos" role="group" aria-label="Qué ver">${[['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([t, n]) => `<button data-a="clase" data-tipo="${t}" aria-pressed="${t === clase}">${n}</button>`).join('')}</div>
+      ${cats.length ? `${globos(clase, cats)}
+      <section class="cuanto"><h2 class="nota">${titulo} de ${nombreMes(mes).split(' ')[0]}</h2><b>${eur(total)}</b>${comparacion(clase, total)}</section>
+      <section class="caja"><h2 class="lema">${clase === 'gasto' ? 'Donde más gastas' : 'De dónde viene'}</h2>${barras(clase, cats, total)}</section>`
+        : `<section class="caja">${nada('grafica', `Sin ${titulo.toLowerCase()} en ${nombreMes(mes)}.`)}</section>`}
       <p class="queda"><span>${mes < hoy().slice(0, 7) ? 'Te quedó' : 'Te queda para gastar'} en ${nombreMes(mes).split(' ')[0]}</span><b>${eur(r.ingresos - r.gastos)}</b></p>
-      <p class="nota">Son todos los ingresos menos los gastos de las cuentas elegidas. En Inicio solo suman los de «Cuenta corriente».</p>`;
+`;
   },
 };
 
@@ -233,7 +258,8 @@ function hojaMes(anio) {
   hoja.innerHTML = `<div class="cab"><button class="enlace" data-a="elegir-mes" data-anio="${anio - 1}" aria-label="Año anterior">${flecha('M15 5l-7 7 7 7')}</button><h2 id="titulo">${anio}</h2>
     <button class="enlace" data-a="elegir-mes" data-anio="${anio + 1}" aria-label="Año siguiente">${flecha('M9 5l7 7-7 7')}</button></div>
     <div class="doce">${Array.from({ length: 12 }, (_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`).map((m) => `<button data-a="poner-mes" data-mes="${m}" ${m === mes ? 'aria-current="true"' : ''} ${tab === 'inicio' && m > hoy().slice(0, 7) ? 'disabled style="opacity:.35"' : ''}>${fechaTexto(`${m}-01`, { month: 'long' })}</button>`).join('')}</div>
-    <button class="secundario" data-a="cerrar">Cancelar</button>`;
+    ${tab === 'inicio' && datos.cuentas.length > 1 ? `<fieldset class="suman"><legend>Cuentas que suman en Inicio</legend><div class="grupo">${datos.cuentas.map((c) => `<label><span>${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</span><input type="checkbox" name="suma" value="${esc(c.id)}" ${enInicio().includes(c) ? 'checked' : ''}></label>`).join('')}</div></fieldset>` : ''}
+    <button class="secundario" data-a="cerrar">Listo</button>`;
   if (!hoja.open) hoja.showModal();
 }
 
@@ -343,6 +369,13 @@ function elegirIcono(actual, color) {
     <fieldset><legend>O un icono</legend><div class="iconos">${ICONOS.map((i) => `<label><input type="radio" name="icono" value="${i}" aria-label="Icono ${i}" ${i === actual ? 'checked' : ''}>${icono(i, 'var(--elegido)')}</label>`).join('')}</div></fieldset></div>`;
 }
 const leerIcono = (f, defecto) => ({ icono: f.emoji.value || f.icono.value || defecto, color: f.color.value });
+
+function hojaCategoria(tipo, cat) {
+  const lista = recientes(contados().filter((m) => m.tipo === tipo && m.cat === cat));
+  abrirHoja(cat, `<p class="cuantos"><b>${eur(lista.reduce((s, m) => s + m.importe, 0))}</b><span class="nota">${lista.length === 1 ? '1 movimiento' : `${lista.length} movimientos`} en ${nombreMes(mes)}</span></p>
+    <ul class="caja lista">${lista.map((m) => filaMov(m, `${corta(m.fecha)} · ${donde(m)}`)).join('')}</ul>
+    <button type="button" class="secundario" data-a="estilo" data-tipo="${tipo}" data-cat="${esc(cat)}">Cambiar icono y color</button>`, () => {}, null);
+}
 
 function hojaEstilo(tipo, cat) {
   const [ico, color] = estiloCategoria(tipo, cat, datos.estilos);
@@ -501,7 +534,7 @@ function irA(t, m) {
   const cambia = t !== tab;
   tab = t; mes = m; busca = ''; ordenando = false;
   pintar();
-  scrollTo(0, 0);
+  vista.scrollTo(0, 0);
   if (cambia && !matchMedia('(prefers-reduced-motion: reduce)').matches) vista.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
 }
 
@@ -511,6 +544,8 @@ const ACCIONES = {
   tab: (b) => irA(b.tab, hoy().slice(0, 7)),
   'ver-mes': () => irA('movimientos', mes),
   'ver-analisis': () => irA('analisis', mes),
+  categoria: (b) => hojaCategoria(b.tipo, b.cat),
+  clase: (b) => { clase = b.tipo; pintar(); },
   estilo: (b) => hojaEstilo(b.tipo, b.cat),
   sobrante: hojaSobrante,
   'quitar-sobrante': () => { if (guardar((d) => { d.sobrante = null; })) { hoja.close(); aviso('Ya no se hará'); } },
@@ -559,6 +594,13 @@ vista.addEventListener('input', (e) => {
   $('#selector').hidden = Boolean(normalizar(busca));
   $('#totales').innerHTML = totales();
   $('#resultados').innerHTML = resultados(); // sin repintar el campo, para no perder el teclado
+});
+hoja.addEventListener('change', (e) => {
+  if (e.target.name !== 'suma') return;
+  const cuentas = [...hoja.querySelectorAll('[name=suma]')];
+  if (!cuentas.some((x) => x.checked)) { e.target.checked = true; return; } // siempre suma alguna
+  localStorage.setItem(CLAVE_FUERA, JSON.stringify(cuentas.filter((x) => !x.checked).map((x) => x.value)));
+  pintar();
 });
 // El emoji y el icono se excluyen: vale lo último que se toque.
 hoja.addEventListener('input', (e) => {

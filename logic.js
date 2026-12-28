@@ -133,9 +133,9 @@ export function porCategoria(movs, tipo) {
   return [...t].sort((x, y) => y[1] - x[1]);
 }
 
-// En Inicio restan todos los gastos, pero solo suman los ingresos de «Cuenta corriente».
+// Para el ahorro de fin de mes: restan todos los gastos, pero solo suman los ingresos de «Cuenta corriente».
 export const esCorriente = (c) => ` ${normalizar(c.nombre)} `.includes(' cuenta corriente ');
-export function resumenInicio(datos, movs) {
+export function resumenSobrante(datos, movs) {
   const ids = new Set(datos.cuentas.filter(esCorriente).map((c) => c.id));
   return { ingresos: total(movs.filter((m) => ids.has(m.cuenta)), 'ingreso'), gastos: total(movs, 'gasto') };
 }
@@ -169,7 +169,7 @@ export function aplicarMeses(datos, hoy) {
   for (; s && s.desde < hoy.slice(0, 7); s.desde = moverMes(s.desde, 1)) {
     const fecha = `${moverMes(s.desde, 1)}-01`;
     aplicarIntereses(datos, fecha);
-    const { ingresos, gastos } = resumenInicio(datos, datos.movs.filter((m) => m.fecha.startsWith(s.desde)));
+    const { ingresos, gastos } = resumenSobrante(datos, datos.movs.filter((m) => m.fecha.startsWith(s.desde)));
     const origen = datos.cuentas.find(esCorriente)?.id;
     if (ingresos <= gastos || origen === s.destino) continue;
     datos.movs.push({ id: crypto.randomUUID(), tipo: 'transferencia', importe: ingresos - gastos, cuenta: origen, destino: s.destino, desc: 'Ahorro de fin de mes', fecha });
@@ -295,6 +295,38 @@ export function buscar(datos, texto) {
     const t = normalizar([m.desc, m.cat ?? 'transferencia', nombre(m.cuenta), nombre(m.destino), aTexto(m.importe)].join(' '));
     return palabras.every((p) => t.includes(p));
   });
+}
+
+// Círculos sin solaparse para valores ya ordenados de mayor a menor. Devuelve centros y radios en % del ancho, y el alto que ocupan.
+export function burbujas(valores) {
+  const HUECO = 0.03;
+  const puestas = [];
+  for (const v of valores) {
+    const r = Math.max(Math.sqrt(v / valores[0]), 0.36); // los más pequeños crecen para poder leerse y tocarse
+    let mejor = { x: 0, y: 0 }, nota = Infinity;
+    const prueba = (x, y) => {
+      const n = Math.hypot(x, y * 1.5);
+      if (n < nota && puestas.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + HUECO - 1e-9)) { nota = n; mejor = { x, y }; }
+    };
+    // Alrededor de la mayor, para repartirlas a ambos lados.
+    if (puestas.length) for (let i = 0; i < 40; i++) prueba(Math.cos(0.45 + i * Math.PI / 20) * (1 + r + HUECO), -Math.sin(0.45 + i * Math.PI / 20) * (1 + r + HUECO));
+    // Tocando a la vez a cada pareja ya puesta, por sus dos lados.
+    puestas.forEach((a, i) => puestas.slice(i + 1).forEach((b) => {
+      const A = a.r + r + HUECO, B = b.r + r + HUECO, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      const t = (A * A - B * B + d * d) / (2 * d), h = Math.sqrt(A * A - t * t);
+      if (!(h >= 0)) return;
+      for (const s of [h, -h]) prueba(a.x + (t * dx - s * dy) / d, a.y + (t * dy + s * dx) / d);
+    }));
+    puestas.push({ ...mejor, r });
+  }
+  const lado = (f, g) => g(...puestas.map(f));
+  const x0 = lado((p) => p.x - p.r, Math.min), x1 = lado((p) => p.x + p.r, Math.max);
+  const y0 = lado((p) => p.y - p.r, Math.min), y1 = lado((p) => p.y + p.r, Math.max);
+  const escala = Math.min(100 / (x1 - x0), 88 / (y1 - y0), 30);
+  return {
+    alto: (y1 - y0) * escala,
+    circulos: puestas.map((p) => ({ x: 50 + (p.x - (x0 + x1) / 2) * escala, y: (p.y - y0) * escala, r: p.r * escala })),
+  };
 }
 
 export function gastosPorDia(movs, mes) {
