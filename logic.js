@@ -141,7 +141,7 @@ export function resumenInicio(datos, movs) {
 export const taeDeTin = (tin) => Math.round(((1 + tin / 120000) ** 12 - 1) * 10000);
 export const tinDeTae = (tae) => Math.round(((1 + tae / 10000) ** (1 / 12) - 1) * 120000);
 
-// Abona cada mes terminado: saldo del último día × TIN / 12. `desde` es el siguiente mes por abonar.
+// Abona cada mes terminado: saldo del último día × TIN / 12, menos el 19 % si el banco lo retiene. `desde` es el siguiente mes por abonar.
 export function aplicarIntereses(datos, hoy) {
   let nuevos = 0;
   for (const c of datos.cuentas) {
@@ -149,7 +149,8 @@ export function aplicarIntereses(datos, hoy) {
     for (; c.interes.desde < hoy.slice(0, 7); c.interes.desde = moverMes(c.interes.desde, 1)) {
       const [a, m] = c.interes.desde.split('-').map(Number);
       const fecha = iso(a, m, 0);
-      const importe = Math.round(saldo(datos, c.id, fecha) * c.interes.tin / 120000);
+      const bruto = Math.round(saldo(datos, c.id, fecha) * c.interes.tin / 120000);
+      const importe = bruto - (c.interes.retencion ? Math.round(bruto * 0.19) : 0);
       if (importe <= 0) continue;
       datos.movs.push({ id: crypto.randomUUID(), tipo: 'ingreso', importe, cuenta: c.id, desc: `Intereses ${c.nombre}`, cat: 'Intereses', fecha });
       nuevos++;
@@ -175,7 +176,7 @@ export function validar(d) {
   const unicos = (l) => l.every((x) => x && esTexto(x.id) && x.id) && new Set(l.map((x) => x.id)).size === l.length;
   exige(unicos(d.cuentas) && unicos(d.movs) && unicos(d.frecuentes));
   exige(d.cuentas.every((c) => esTexto(c.nombre) && esTexto(c.icono) && Number.isSafeInteger(c.inicial) &&
-    (c.interes === undefined || (tasa(c.interes.tin) && tasa(c.interes.tae) && esFecha(`${c.interes.desde}-01`)))));
+    (c.interes === undefined || (tasa(c.interes.tin) && tasa(c.interes.tae) && typeof c.interes.retencion === 'boolean' && esFecha(`${c.interes.desde}-01`)))));
   const ids = new Set(d.cuentas.map((c) => c.id));
   const operacion = (m) =>
     Number.isSafeInteger(m.importe) && m.importe > 0 && ids.has(m.cuenta) && esTexto(m.desc) &&
@@ -195,7 +196,7 @@ export function validar(d) {
 export const aTexto = (c) => `${c < 0 ? '-' : ''}${(Math.abs(c) / 100).toFixed(2).replace('.', ',')}`;
 
 // Copia en un solo CSV. Lo anterior a un año se suma al saldo inicial de cada cuenta: el dinero cuadra y ocupa menos.
-const COLUMNAS = ['registro', 'id', 'tipo', 'importe', 'cuenta', 'destino', 'descripcion', 'categoria', 'fecha', 'repite', 'hechos', 'icono', 'tin', 'tae', 'desde'];
+const COLUMNAS = ['registro', 'id', 'tipo', 'importe', 'cuenta', 'destino', 'descripcion', 'categoria', 'fecha', 'repite', 'hechos', 'icono', 'tin', 'tae', 'retencion', 'desde'];
 
 export function aCSV(datos, hoy) {
   const [a, m, d] = hoy.split('-').map(Number);
@@ -204,7 +205,7 @@ export function aCSV(datos, hoy) {
   const op = (x) => ({ id: x.id, tipo: x.tipo, importe: aTexto(x.importe), cuenta: x.cuenta, destino: x.destino, descripcion: x.desc, categoria: x.cat });
   const filas = [
     ...datos.cuentas.map((c) => ({ registro: 'cuenta', id: c.id, descripcion: c.nombre, importe: aTexto(saldo(datos, c.id, vispera)), icono: c.icono,
-      ...(c.interes && { tin: aTexto(c.interes.tin), tae: aTexto(c.interes.tae), desde: c.interes.desde }) })),
+      ...(c.interes && { tin: aTexto(c.interes.tin), tae: aTexto(c.interes.tae), retencion: c.interes.retencion ? 'si' : 'no', desde: c.interes.desde }) })),
     ...datos.movs.filter((x) => x.fecha >= corte).map((x) => ({ registro: 'movimiento', ...op(x), fecha: x.fecha })),
     ...datos.frecuentes.map((f) => ({ registro: 'frecuente', ...op(f), fecha: f.inicio, repite: f.cada, hechos: f.n })),
     ...Object.entries(datos.reglas).map(([id, categoria]) => ({ registro: 'regla', id, categoria })),
@@ -232,7 +233,7 @@ export function deCSV(texto) {
     const fecha = x.fecha.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$2-$1');
     const op = { id: x.id, tipo: x.tipo, importe, cuenta: x.cuenta, desc: x.descripcion, ...(x.tipo === 'transferencia' ? { destino: x.destino } : { cat: x.categoria }) };
     if (x.registro === 'cuenta') d.cuentas.push({ id: x.id, nombre: x.descripcion, icono: x.icono, inicial: importe,
-      ...(x.desde && { interes: { tin: aCentimos(x.tin), tae: aCentimos(x.tae), desde: x.desde } }) });
+      ...(x.desde && { interes: { tin: aCentimos(x.tin), tae: aCentimos(x.tae), retencion: { si: true, no: false }[x.retencion], desde: x.desde } }) });
     else if (x.registro === 'movimiento') d.movs.push({ ...op, fecha });
     else if (x.registro === 'frecuente') d.frecuentes.push({ ...op, cada: x.repite, inicio: fecha, n: /^\d+$/.test(x.hechos) ? Number(x.hechos) : NaN });
     else if (x.registro === 'regla') d.reglas[x.id] = x.categoria;

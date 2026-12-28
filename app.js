@@ -220,7 +220,7 @@ function hojaMov(tipo, mov, frec) {
     <label>${trans ? 'Desde' : 'Cuenta'}<select name="cuenta">${opciones(origen)}</select></label>
     ${trans ? `<label>Hacia<select name="destino">${opciones(destino)}</select></label>` : ''}
     <label>Descripción<input name="desc" maxlength="80" autocomplete="off" value="${esc(previo?.desc ?? '')}"></label>
-    ${trans ? '' : `<label>Categoría<select name="cat"><option value="">Elige una categoría</option>${categorias(datos, tipo).map((c) => `<option value="${esc(c)}" ${c === previo?.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="+">Otra: la escribo yo…</option></select></label>
+    ${trans ? '' : `<label>Categoría<select name="cat"><option value="">Elige una categoría</option>${categorias(datos, tipo).map((c) => `<option value="${esc(c)}" ${c === previo?.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="+">Escribir categoría</option></select></label>
     <label id="otra" hidden>Nueva categoría<input name="otra" maxlength="30" autocomplete="off"></label>`}
     <label>${frec ? 'Próxima fecha' : 'Fecha'}<input type="date" name="fecha" value="${proxima || mov?.fecha || hoy()}"></label>
     ${mov ? '' : `<label>Se repite<select name="cada">${frec ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === frec?.cada ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
@@ -273,7 +273,9 @@ function hojaCuenta(c) {
     <label class="marca"><input type="checkbox" name="remunerada" ${c?.interes ? 'checked' : ''}>Cuenta remunerada</label>
     <div id="tasas" ${c?.interes ? '' : 'hidden'}><div class="par"><label>TIN %<input name="tin" inputmode="decimal" autocomplete="off" placeholder="2,00" value="${c?.interes ? aTexto(c.interes.tin) : ''}"></label>
       <label>TAE %<input name="tae" inputmode="decimal" autocomplete="off" placeholder="2,02" value="${c?.interes ? aTexto(c.interes.tae) : ''}"></label></div>
-      <p class="nota">Al acabar cada mes se suma el saldo del último día × TIN ÷ 12, sin descontar impuestos.</p></div>
+      <fieldset><legend>Cómo te paga el banco</legend>
+        <label class="marca"><input type="radio" name="retencion" value="si" ${c?.interes?.retencion === false ? '' : 'checked'}>Me retiene el 19 %</label>
+        <label class="marca"><input type="radio" name="retencion" value="no" ${c?.interes?.retencion === false ? 'checked' : ''}>Me lo paga íntegro</label></fieldset></div>
     <fieldset><legend>Icono</legend><div class="iconos">${ICONOS_CUENTA.map((i) => `<label><input type="radio" name="icono" value="${i}" aria-label="Icono ${i}" ${i === (ICONOS_CUENTA.includes(c?.icono) ? c.icono : 'banco') ? 'checked' : ''}>${icono(i)}</label>`).join('')}</div></fieldset>
     ${c ? usada ? '<p class="nota">No se puede borrar porque tiene movimientos.</p>' : `<button type="button" class="borrar" data-a="borrar-cuenta" data-id="${esc(c.id)}">Borrar cuenta</button>` : ''}`,
   (f) => {
@@ -286,7 +288,7 @@ function hojaCuenta(c) {
     if (f.remunerada.checked) {
       const tin = aCentimos(f.tin.value), tae = aCentimos(f.tae.value);
       if (!tin || !tae || tin > 10000 || tae > 10000) return 'Escribe el TIN y el TAE, por ejemplo 2,00 y 2,02.';
-      interes = { tin, tae, desde: c?.interes?.desde ?? hoy().slice(0, 7) };
+      interes = { tin, tae, retencion: f.retencion.value === 'si', desde: c?.interes?.desde ?? hoy().slice(0, 7) };
     }
     const ok = guardar((d) => {
       let x = d.cuentas.find((y) => y.id === c?.id);
