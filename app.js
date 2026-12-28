@@ -32,6 +32,7 @@ let ilegible = false;
 let tab = 'inicio';
 let mes = hoy().slice(0, 7);
 let mesActual = mes;
+let diaActual = hoy();
 let filtro = new Set(); // vacío = todas las cuentas
 let clase = 'gasto'; // lo que muestra Análisis
 let busca = '';
@@ -324,7 +325,7 @@ function hojaMov(tipo, mov, frec) {
     <label>Descripción<input name="desc" maxlength="80" autocomplete="off" placeholder="Opcional" value="${esc(previo?.desc ?? '')}"></label>
     ${trans ? '' : `<label>Categoría<select name="cat"><option value="">Elige una categoría</option>${categorias(datos, tipo).map((c) => `<option value="${esc(c)}" ${c === previo?.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="+">Escribir categoría</option></select></label>
     <label id="otra" hidden>Nueva categoría<input name="otra" maxlength="30" autocomplete="off"></label>`}
-    <label>${frec ? 'Próxima fecha' : 'Fecha'}<input type="date" name="fecha" value="${proxima || mov?.fecha || hoy()}"></label>
+    <label>${frec ? 'Próxima fecha' : 'Fecha'}<input type="date" name="fecha" ${previo ? '' : 'data-hoy'} value="${proxima || mov?.fecha || hoy()}"></label>
     ${mov ? '' : `<label>Se repite<select name="cada">${frec ? '' : '<option value="">No se repite</option>'}${Object.entries(CADA).map(([v, t]) => `<option value="${v}" ${v === frec?.cada ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}</div>
     ${previo ? `<button type="button" class="borrar" data-a="${frec ? 'borrar-frec' : 'borrar-mov'}" data-id="${esc(previo.id)}">${frec ? 'Dejar de repetir' : 'Borrar movimiento'}</button>` : ''}`,
   (c) => {
@@ -355,6 +356,7 @@ function hojaMov(tipo, mov, frec) {
     if (!ok) return 'No se ha podido guardar.';
     aviso(nuevos > 1 ? `Guardado: ${nuevos} movimientos hasta hoy` : cada && !nuevos ? `Guardado: se añadirá el ${fechaTexto(fecha, { day: 'numeric', month: 'long' })}` : 'Guardado');
   });
+  form.elements.fecha.oninput = (e) => e.target.removeAttribute('data-hoy'); // elegida a mano: ya no cambia
   let elegida = false;
   if (!trans) {
     form.elements.cat.onchange = (e) => {
@@ -710,14 +712,21 @@ hoja.addEventListener('input', (e) => {
   const limpio = pegado !== null ? aTexto(pegado) : entero.slice(0, 9) + (resto.length ? `,${resto.join('').slice(0, 2)}` : '');
   if (limpio !== v) e.target.value = limpio;
 });
-// iOS mantiene la app en memoria varios días: al volver se pasa al mes nuevo y se revisan los frecuentes.
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return bloquear(); // al salir, para que no se vea nada al volver
-  pedirSolo();
+// iOS mantiene la app en memoria varios días: al volver, o a medianoche, se pasa al día y mes nuevos y se revisan los frecuentes.
+function revisarDia() {
   const m = hoy().slice(0, 7);
   if (mes === mesActual) mes = m;
   mesActual = m;
+  diaActual = hoy();
+  const fecha = hoja.querySelector('[data-hoy]'); // un gasto a medias sin fecha elegida pasa a hoy
+  if (hoja.open && fecha) fecha.value = diaActual;
   ponerAlDia();
+}
+setInterval(() => { if (!document.hidden && hoy() !== diaActual) revisarDia(); }, 5000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return bloquear(); // al salir, para que no se vea nada al volver
+  pedirSolo();
+  revisarDia();
   actualizar();
 });
 
