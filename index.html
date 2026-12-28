@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#040a06">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Libreta">
+<title>Libreta</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="icon" href="icono-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="vista"></main>
+<div id="menu" hidden>
+  <button data-a="nuevo" data-tipo="gasto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>Gasto</button>
+  <button data-a="nuevo" data-tipo="ingreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ingreso</button>
+  <button data-a="nuevo" data-tipo="transferencia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Transferencia</button>
+</div>
+<nav aria-label="Principal">
+  <div class="pildora">
+    <button data-a="tab" data-tab="inicio" aria-label="Inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Inicio</span></button>
+    <button data-a="tab" data-tab="movimientos" aria-label="Movimientos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l3-2 3 2 3-2 3 2V3zM9 8h6M9 12h6"/></svg><span>Movimientos</span></button>
+    <button data-a="tab" data-tab="patrimonio" aria-label="Patrimonio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v14H4zM7 18v3M17 18v3M11 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 9v4"/></svg><span>Patrimonio</span></button>
+    <button data-a="tab" data-tab="analisis" aria-label="Análisis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4v7H4zM10 4h4v16h-4zM16 9h4v11h-4z"/></svg><span>Análisis</span></button>
+  </div>
+  <button id="mas" data-a="menu" aria-label="Añadir movimiento" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
+</nav>
+<dialog id="hoja" aria-labelledby="titulo"></dialog>
+<input type="file" id="archivo" hidden>
+<div id="aviso" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
