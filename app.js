@@ -718,6 +718,7 @@ document.addEventListener('visibilitychange', () => {
   if (mes === mesActual) mes = m;
   mesActual = m;
   ponerAlDia();
+  actualizar();
 });
 
 try {
@@ -731,4 +732,7 @@ bloquear();
 if (ilegible) pintar(); else ponerAlDia();
 pedirSolo();
 navigator.storage?.persist?.();
-navigator.serviceWorker?.register('sw.js');
+// Lo único que usa la red: descargar los archivos de la app. Si falla, se reintenta al volver a ella o al recuperar la conexión.
+const actualizar = () => navigator.serviceWorker?.register('sw.js').then((r) => r.update()).catch(() => {});
+addEventListener('online', actualizar);
+actualizar();

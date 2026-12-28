@@ -1,5 +1,5 @@
 // Cambia la versión en cada publicación para que los iPhone descarguen los archivos nuevos.
-const CACHE = 'libreta-8';
+const CACHE = 'libreta-9';
 const ARCHIVOS = ['./', 'app.js', 'tema.js', 'logic.js', 'iconos.js', 'cripto.js', 'style.css', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(
