@@ -1,6 +1,6 @@
-import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarIntereses, buscar, categorias, deCSV, esCorriente, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, porCategoria, resumen, resumenInicio, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
+import { aCentimos, aCSV, aTexto, aplicarFrecuentes, aplicarMeses, buscar, categorias, deCSV, esCorriente, esFecha, estiloCategoria, fechaLocal, gastosPorDia, moverMes, normalizar, ocurrencia, patrimonioMeses, porCategoria, resumen, resumenInicio, saldo, sugerirCategoria, taeDeTin, tinDeTae, vacio, validar } from './logic.js';
 import { cifrar, crearLlave, descifrar, esCopia } from './cripto.js';
-import { ICONOS_CUENTA, icono } from './iconos.js';
+import { COLORES, ICONOS, icono, insignia, ultimoEmoji } from './iconos.js';
 
 const CLAVE = 'libreta-datos';
 const CLAVE_COPIA = 'libreta-copia'; // fecha de la última copia
@@ -8,6 +8,8 @@ const CLAVE_DESDE = 'libreta-desde'; // primer uso: cuenta el primer mes sin cop
 const CLAVE_NOMBRE = 'libreta-nombre';
 const CLAVE_LLAVE = 'libreta-llave'; // para cifrar las copias; la contraseña no se guarda
 const CLAVE_DANADO = 'libreta-datos-danados';
+const CLAVE_TEMA = 'libreta-tema'; // lo aplica tema.js antes de pintar
+const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
 const CADA = { semana: 'Cada semana', mes: 'Cada mes', año: 'Cada año' };
 
@@ -27,6 +29,7 @@ let mes = hoy().slice(0, 7);
 let filtro = new Set(); // vacío = todas las cuentas
 let busca = '';
 let todosFrecuentes = false;
+let ordenando = false;
 
 function aviso(t) {
   $('#aviso').textContent = t;
@@ -52,12 +55,13 @@ function guardar(cambio) {
 
 function ponerAlDia() {
   if (ilegible) return;
-  const pendiente = datos.frecuentes.some((f) => ocurrencia(f, f.n) <= hoy()) || datos.cuentas.some((c) => c.interes?.desde < hoy().slice(0, 7));
+  const pendiente = datos.frecuentes.some((f) => ocurrencia(f, f.n) <= hoy()) || [datos.sobrante, ...datos.cuentas.map((c) => c.interes)].some((x) => x?.desde < hoy().slice(0, 7));
   if (!pendiente) return pintar();
-  let n = 0;
-  // Los intereses van después, sobre el saldo ya al día, y no se avisan.
-  const ok = guardar((d) => { n = aplicarFrecuentes(d, hoy()); aplicarIntereses(d, hoy()); });
-  if (ok && n) aviso(n === 1 ? 'Se ha añadido 1 movimiento recurrente' : `Se han añadido ${n} movimientos recurrentes`);
+  let n = 0, ahorro = 0;
+  // Los meses se cierran después, sobre el saldo ya al día; los intereses no se avisan.
+  const ok = guardar((d) => { n = aplicarFrecuentes(d, hoy()); ahorro = aplicarMeses(d, hoy()); });
+  if (ok && ahorro) aviso('Se ha apuntado tu ahorro de fin de mes');
+  else if (ok && n) aviso(n === 1 ? 'Se ha añadido 1 movimiento recurrente' : `Se han añadido ${n} movimientos recurrentes`);
 }
 
 const cuenta = (id) => datos.cuentas.find((c) => c.id === id);
@@ -69,12 +73,15 @@ const corta = (f) => fechaTexto(f, { day: 'numeric', month: 'short' });
 
 function filaMov(m, pie, a = 'editar-mov') {
   const trans = m.tipo === 'transferencia';
-  const [ico, color] = trans ? ['transferencia', '#9fada5'] : estiloCategoria(m.tipo, m.cat);
-  return `<li><button class="item" data-a="${a}" data-id="${esc(m.id)}">${icono(ico, color)}<span class="fila">
+  const [ico, color] = trans ? ['transferencia', 'var(--suave)'] : estiloCategoria(m.tipo, m.cat, datos.estilos);
+  return `<li><button class="item" data-a="${a}" data-id="${esc(m.id)}">${insignia(ico, color)}<span class="fila">
     <span class="txt"><b>${esc(m.desc || (trans ? 'Transferencia' : m.cat))}</b><small>${esc(pie)}</small></span>
     <span class="imp ${m.tipo}">${m.tipo === 'ingreso' ? '+' : trans ? '' : '−'}${eur(m.importe)}</span></span></button></li>`;
 }
 const donde = (m) => (m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
+
+const cabecera = (titulo) => `<header class="saludo"><h1>${titulo}</h1><button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
+const colorCuenta = (c) => c.color ?? COLORES[0];
 
 const flecha = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const selectorMes = (tope) => `<div class="meses">
@@ -97,6 +104,44 @@ function graficoDias() {
   const nombre = nombreMes(mes).slice(0, 3);
   return `<div class="dias" role="img" aria-label="Gasto de cada día del mes. El día de más gasto suma ${eur(Math.max(...dias))}">${dias.map((v, i) => `<i class="${i + 1 === dia ? 'hoy' : dia && i + 1 > dia ? 'futuro' : ''}" style="height:${v / max * 85}%"></i>`).join('')}</div>
     <div class="eje" aria-hidden="true">${dia === 1 ? '' : `<span>1 ${nombre}</span>`}<i style="flex:${dia ? dia - 1 : 1}"></i>${dia ? `<b>Hoy · ${dia}</b><i style="flex:${ult - dia}"></i>` : ''}${dia === ult ? '' : `<span>${ult} ${nombre}</span>`}</div>`;
+}
+
+const porciento = (v, total) => `${Math.round(v / total * 100)} %`;
+const barras = (tipo, cats, total) => `<ul class="lista">${cats.map(([c, v]) => {
+  const [ico, color] = estiloCategoria(tipo, c, datos.estilos);
+  return `<li><button class="item" data-a="estilo" data-tipo="${tipo}" data-cat="${esc(c)}" aria-label="${esc(c)}: ${eur(v)}, ${porciento(v, total)}. Cambiar icono">${insignia(ico, color)}<span class="barra"><span><b>${esc(c)}</b><span class="imp">${eur(v)}</span></span>
+    <span><i style="--c:${color};width:calc((100% - 58px) * ${v / cats[0][1]})"></i><small>${porciento(v, total)}</small></span></span></button></li>`;
+}).join('')}</ul>`;
+
+// Las cinco mayores y el resto junto; los nombres y cifras van en la lista de debajo.
+function rosco(tipo, cats, total) {
+  const partes = cats.slice(0, 5).map(([c, v]) => [estiloCategoria(tipo, c, datos.estilos)[1], v]);
+  const resto = cats.slice(5).reduce((s, [, v]) => s + v, 0);
+  if (resto) partes.push(['var(--suave)', resto]);
+  let gira = 0;
+  const arcos = partes.map(([color, v]) => {
+    const p = v / total * 100, hueco = partes.length > 1 ? 1 : 0;
+    const arco = `<circle cx="50" cy="50" r="41" pathLength="100" style="--c:${color}" stroke-dasharray="${Math.max(p - hueco, 0.5)} 100" stroke-dashoffset="${-gira}"/>`;
+    gira += p;
+    return arco;
+  }).join('');
+  return `<div class="rosco"><svg viewBox="0 0 100 100" aria-hidden="true">${arcos}</svg><p><span>${tipo === 'gasto' ? 'Donde más gastas' : 'Lo que más entra'}</span><b>${porciento(cats[0][1], total)}</b><span>${esc(cats[0][0])}</span></p></div>`;
+}
+
+function graficoMeses() {
+  const puntos = patrimonioMeses(datos, hoy());
+  if (puntos.length < 2) return '<p class="nota">Cuando apuntes movimientos verás aquí cómo cambia mes a mes.</p>';
+  const totales = puntos.map((p) => p.total);
+  const min = Math.min(...totales), max = Math.max(...totales);
+  const x = (i) => (i + 0.5) / puntos.length * 100;
+  const y = (v) => (max === min ? 50 : 90 - (v - min) / (max - min) * 80);
+  const linea = puntos.map((p, i) => `${x(i)},${y(p.total)}`).join(' ');
+  const cambio = totales.at(-1) - totales.at(-2);
+  const nombre = (p) => (p.mes ? nombreMes(p.mes) : 'Saldo inicial');
+  return `<p class="nota" id="lectura" aria-live="polite">${cambio < 0 ? '−' : '+'}${eur(Math.abs(cambio))} este mes</p>
+    <div class="linea"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${x(0)},100 ${linea} ${x(puntos.length - 1)},100"/><polyline points="${linea}"/></svg>
+      ${puntos.map((p, i) => `<button data-a="punto" data-texto="${nombre(p)}: ${eur(p.total)}" aria-label="${nombre(p)}: ${eur(p.total)}" aria-pressed="${i === puntos.length - 1}"><i style="top:${y(p.total)}%"></i></button>`).join('')}</div>
+    <div class="ejemeses" aria-hidden="true">${puntos.map((p) => `<span>${p.mes ? fechaTexto(`${p.mes}-01`, { month: puntos.length > 7 ? 'narrow' : 'short' }) : puntos.length > 7 ? '·' : 'Inicio'}</span>`).join('')}</div>`;
 }
 
 function resultados() {
@@ -122,25 +167,36 @@ const VISTAS = {
       ? '<section class="caja"><b>Instálala antes de meter tus datos</b><p class="nota">En Safari, pulsa Compartir y luego «Añadir a pantalla de inicio». Ábrela siempre desde ese icono: lo que apuntes aquí no pasa a la app instalada.</p></section>' : '';
     const nombre = localStorage.getItem(CLAVE_NOMBRE);
     const falta = datos.cuentas.length && !datos.cuentas.some(esCorriente);
-    return `<header class="saludo"><h1>Bienvenido${nombre ? `, ${esc(nombre)}` : ''}</h1><button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>
-      ${instalar}<section class="heroe"><div class="cab">${selectorMes(true)}${actual ? `<span class="nota">${quedan ? `Queda${quedan === 1 ? '' : 'n'} ${quedan} día${quedan === 1 ? '' : 's'}` : 'Último día'}</span>` : ''}</div>
-        <p class="nota">${actual ? 'Te queda' : 'Te quedó'}</p><p class="total">${eur(r.ingresos - r.gastos)}</p>${graficoDias()}${dosTotales(r)}</section>
+    const cats = porCategoria(hechos(delMes(mes)), 'gasto');
+    return `${cabecera(`Bienvenido${nombre ? `, ${esc(nombre)}` : ''}`)}
+      ${instalar}<section class="heroe toque" data-a="ver-mes"><div class="cab">${selectorMes(true)}${actual ? `<span class="nota">${quedan ? `Queda${quedan === 1 ? '' : 'n'} ${quedan} día${quedan === 1 ? '' : 's'}` : 'Último día'}</span>` : ''}</div>
+        <button class="cuerpo" data-a="ver-mes"><span class="nota">${actual ? 'Te queda' : 'Te quedó'}</span><span class="total">${eur(r.ingresos - r.gastos)}</span>${graficoDias()}${dosTotales(r)}<span class="nota pie">Ver los movimientos del mes</span></button></section>
       ${falta ? '<p class="caja nota">Aquí solo suman los ingresos de tu «Cuenta corriente». Ponle ese nombre a la cuenta donde cobras.</p>' : ''}
       ${copiaPendiente() ? '<section class="caja"><b>Toca la copia de este mes</b><button class="secundario" data-a="ajustes">Hacer la copia</button></section>' : ''}
-      ${!datos.cuentas.length ? sinCuentas() : `<section class="caja"><div class="cab"><h2 class="lema">Últimos movimientos</h2>${ultimos.length ? '<button class="enlace" data-a="tab" data-tab="movimientos">Ver todos →</button>' : ''}</div>
+      ${!datos.cuentas.length ? sinCuentas() : `<section class="caja"><div class="cab"><h2 class="lema">Últimos movimientos</h2>${ultimos.length ? '<button class="enlace" data-a="tab" data-tab="movimientos">Ver todos</button>' : ''}</div>
         ${ultimos.length ? `<ul class="lista">${ultimos.map((m) => filaMov(m, `${m.cat ?? donde(m)} · ${corta(m.fecha)}`)).join('')}</ul>` : '<p class="hueco">Pulsa + para apuntar el primero.</p>'}</section>
+      ${cats.length ? `<section class="caja"><div class="cab"><h2 class="lema">Donde más gastas</h2><button class="enlace" data-a="ver-analisis">Ver análisis</button></div>${barras('gasto', cats.slice(0, 3), r.gastos)}</section>` : ''}
       <section class="caja"><div class="cab"><h2 class="lema">Recurrentes</h2>${frec.length > 3 ? `<button class="enlace" data-a="ver-frec">${todosFrecuentes ? 'Ver menos' : 'Ver todos'}</button>` : ''}</div>
         ${frec.length ? `<ul class="lista">${frec.slice(0, todosFrecuentes ? undefined : 3).map(([f, x]) => filaMov(x, `${CADA[x.cada]} · ${corta(f)}`, 'editar-frec')).join('')}</ul>` : '<p class="hueco">Tu nómina, el alquiler o un ahorro fijo. Pulsa + y elige cada cuánto se repite.</p>'}</section>`}`;
   },
 
-  movimientos: () => `<h1>Movimientos</h1><input type="search" id="buscar" placeholder="Buscar movimientos" aria-label="Buscar movimientos" autocomplete="off" enterkeyhint="search" value="${esc(busca)}">
-    <div id="selector" ${normalizar(busca) ? 'hidden' : ''}>${selectorMes()}</div><div id="resultados" style="display:grid;gap:20px">${resultados()}</div>`,
+  movimientos: () => `${cabecera('Movimientos')}<input type="search" id="buscar" placeholder="Buscar movimientos" aria-label="Buscar movimientos" autocomplete="off" enterkeyhint="search" value="${esc(busca)}">
+    <div id="selector" ${normalizar(busca) ? 'hidden' : ''}>${selectorMes()}</div><div id="resultados" class="pila">${resultados()}</div>`,
 
   patrimonio() {
     const saldos = datos.cuentas.map((c) => saldo(datos, c.id, hoy()));
-    return `<h1>Patrimonio</h1><section class="heroe"><p class="nota">Liquidez total</p><p class="total">${eur(saldos.reduce((a, b) => a + b, 0))}</p></section>
-      ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2><button class="enlace" data-a="nueva-cuenta">Añadir cuenta</button></div>
-        <ul class="lista">${datos.cuentas.map((c, i) => `<li><button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${icono(c.icono, '#35d271')}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada · ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span><span class="imp">${eur(saldos[i])}</span></span></button></li>`).join('')}</ul></section>` : sinCuentas()}`;
+    if (datos.cuentas.length < 2) ordenando = false;
+    const ordenar = (c, i) => `<span class="orden"><button data-a="mover" data-id="${esc(c.id)}" data-n="-1" aria-label="Subir ${esc(c.nombre)}" ${i ? '' : 'disabled'}>${flecha('M6 15l6-6 6 6')}</button><button data-a="mover" data-id="${esc(c.id)}" data-n="1" aria-label="Bajar ${esc(c.nombre)}" ${i < datos.cuentas.length - 1 ? '' : 'disabled'}>${flecha('M6 9l6 6 6-6')}</button></span>`;
+    const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
+    const s = datos.sobrante;
+    const r = resumenInicio(datos, hechos(delMes(hoy().slice(0, 7))));
+    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p><p class="total">${eur(saldos.reduce((a, b) => a + b, 0))}</p>${datos.cuentas.length ? graficoMeses() : ''}</section>
+      ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
+        <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
+        <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
+      <section class="caja"><h2 class="lema">Ahorro de fin de mes</h2>
+        <p class="hueco">${s ? `El día 1 pasa a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${r.ingresos > r.gastos ? `Ahora mismo serían ${eur(r.ingresos - r.gastos)}.` : 'Ahora mismo no sobra nada.'}` : 'Pasa cada mes a otra cuenta lo que te sobre: ingresos de «Cuenta corriente» menos todos los gastos.'}</p>
+        <button class="secundario" data-a="sobrante">${s ? 'Cambiar' : 'Programar'}</button></section>` : sinCuentas()}`;
   },
 
   analisis() {
@@ -150,11 +206,11 @@ const VISTAS = {
     const bloque = (tipo, titulo, total) => {
       const cats = porCategoria(movs, tipo);
       return `<section class="caja"><div class="cab"><h2 class="lema">${titulo}</h2><span class="imp">${eur(total)}</span></div>
-        ${cats.length ? `<ul class="lista">${cats.map(([c, v]) => { const [ico, color] = estiloCategoria(tipo, c); return `<li class="barra"><div>${icono(ico, color)}<span>${esc(c)}</span><span class="imp">${eur(v)}</span><small>${Math.round(v / total * 100)} %</small></div><i style="width:${v / cats[0][1] * 100}%;background:${color}"></i></li>`; }).join('')}</ul>`
+        ${cats.length ? rosco(tipo, cats, total) + barras(tipo, cats, total)
           : `<p class="hueco">Sin ${titulo.toLowerCase()} en ${nombreMes(mes)}.</p>`}</section>`;
     };
-    return `<h1>Análisis</h1>${selectorMes()}
-      <div class="fichas" role="group" aria-label="Cuentas"><button data-a="filtro" data-id="" aria-pressed="${!filtro.size}">Todas</button>${datos.cuentas.map((c) => `<button data-a="filtro" data-id="${esc(c.id)}" aria-pressed="${filtro.has(c.id)}">${icono(c.icono)}${esc(c.nombre)}</button>`).join('')}</div>
+    return `${cabecera('Análisis')}${selectorMes()}
+      <div class="fichas" role="group" aria-label="Cuentas"><button data-a="filtro" data-id="" aria-pressed="${!filtro.size}">Todas</button>${datos.cuentas.map((c) => `<button data-a="filtro" data-id="${esc(c.id)}" aria-pressed="${filtro.has(c.id)}">${icono(c.icono, colorCuenta(c))}${esc(c.nombre)}</button>`).join('')}</div>
       ${bloque('gasto', 'Gastos', r.gastos)}${bloque('ingreso', 'Ingresos', r.ingresos)}
       <p class="queda"><span>${mes < hoy().slice(0, 7) ? 'Te quedó' : 'Te queda para gastar'} en ${nombreMes(mes).split(' ')[0]}</span><b>${eur(r.ingresos - r.gastos)}</b></p>
       <p class="nota">Son todos los ingresos menos los gastos de las cuentas elegidas. En Inicio solo suman los de «Cuenta corriente».</p>`;
@@ -264,9 +320,42 @@ function hojaMov(tipo, mov, frec) {
   }
 }
 
+// Icono, emoji propio y color. Se lee con leerIcono().
+function elegirIcono(actual, color) {
+  const propio = ultimoEmoji(actual);
+  const colores = [...new Set([color, ...COLORES])];
+  return `<div class="selector" style="--elegido:${color}"><fieldset><legend>Color</legend><div class="colores">${colores.map((c, i) => `<label style="--c:${c}"><input type="radio" name="color" value="${c}" aria-label="Color ${i + 1}" ${c === color ? 'checked' : ''}></label>`).join('')}</div></fieldset>
+    <label>Tu propio emoji<input name="emoji" class="campo-emoji" autocomplete="off" placeholder="Escríbelo con el teclado de emojis" value="${propio}"></label>
+    <fieldset><legend>O un icono</legend><div class="iconos">${ICONOS.map((i) => `<label><input type="radio" name="icono" value="${i}" aria-label="Icono ${i}" ${i === actual ? 'checked' : ''}>${icono(i, 'var(--elegido)')}</label>`).join('')}</div></fieldset></div>`;
+}
+const leerIcono = (f, defecto) => ({ icono: f.emoji.value || f.icono.value || defecto, color: f.color.value });
+
+function hojaEstilo(tipo, cat) {
+  const [ico, color] = estiloCategoria(tipo, cat, datos.estilos);
+  abrirHoja(cat, elegirIcono(ico, color), (f) => {
+    if (!guardar((d) => { d.estilos[`${tipo}:${cat}`] = leerIcono(f, 'etiqueta'); })) return 'No se ha podido guardar.';
+    aviso('Categoría guardada');
+  });
+}
+
+function hojaSobrante() {
+  const s = datos.sobrante;
+  const destinos = datos.cuentas.filter((c) => c.id !== datos.cuentas.find(esCorriente)?.id);
+  if (destinos.length === datos.cuentas.length) return aviso('Primero ponle el nombre «Cuenta corriente» a la cuenta donde cobras');
+  if (!destinos.length) return aviso('Primero añade la cuenta donde quieres ahorrar');
+  abrirHoja('Ahorro de fin de mes', `<p>Al acabar cada mes, Libreta suma los ingresos de «Cuenta corriente», resta todos los gastos y apunta la diferencia como transferencia con fecha del día 1. Si no sobra nada, no apunta nada.</p>
+    <label>Pasar lo que sobre a<select name="destino">${destinos.map((c) => `<option value="${esc(c.id)}" ${c.id === s?.destino ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
+    <p class="nota">Libreta solo lo apunta: el dinero de verdad lo mueves tú en tu banco.</p>
+    ${s ? '<button type="button" class="borrar" data-a="quitar-sobrante">Dejar de hacerlo</button>' : ''}`,
+  (f) => {
+    if (!guardar((d) => { d.sobrante = { destino: f.destino.value, desde: s?.desde ?? hoy().slice(0, 7) }; })) return 'No se ha podido guardar.';
+    aviso('Ahorro programado');
+  });
+}
+
 function hojaCuenta(c) {
   const actual = c ? saldo(datos, c.id, hoy()) : 0;
-  const usada = c && [...datos.movs, ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id);
+  const usada = c && (datos.sobrante?.destino === c.id || [...datos.movs, ...datos.frecuentes].some((m) => m.cuenta === c.id || m.destino === c.id));
   const form = abrirHoja(c ? 'Editar cuenta' : 'Nueva cuenta', `
     <label>Nombre<input name="nombre" maxlength="40" autocomplete="off" placeholder="Cuenta corriente, ahorro…" value="${esc(c?.nombre ?? '')}"></label>
     <label>Saldo actual en euros<input class="importe" name="saldo" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? aTexto(actual) : ''}"></label>
@@ -276,8 +365,8 @@ function hojaCuenta(c) {
       <fieldset><legend>Cómo te paga el banco</legend>
         <label class="marca"><input type="radio" name="retencion" value="si" ${c?.interes?.retencion === false ? '' : 'checked'}>Me retiene el 19 %</label>
         <label class="marca"><input type="radio" name="retencion" value="no" ${c?.interes?.retencion === false ? 'checked' : ''}>Me lo paga íntegro</label></fieldset></div>
-    <fieldset><legend>Icono</legend><div class="iconos">${ICONOS_CUENTA.map((i) => `<label><input type="radio" name="icono" value="${i}" aria-label="Icono ${i}" ${i === (ICONOS_CUENTA.includes(c?.icono) ? c.icono : 'banco') ? 'checked' : ''}>${icono(i)}</label>`).join('')}</div></fieldset>
-    ${c ? usada ? '<p class="nota">No se puede borrar porque tiene movimientos.</p>' : `<button type="button" class="borrar" data-a="borrar-cuenta" data-id="${esc(c.id)}">Borrar cuenta</button>` : ''}`,
+    ${elegirIcono(c?.icono ?? 'banco', c?.color ?? COLORES[0])}
+    ${c ? usada ? '<p class="nota">No se puede borrar porque tiene movimientos o recibe el ahorro de fin de mes.</p>' : `<button type="button" class="borrar" data-a="borrar-cuenta" data-id="${esc(c.id)}">Borrar cuenta</button>` : ''}`,
   (f) => {
     const nombre = f.nombre.value.trim();
     // Si no se toca, el saldo se queda como está, aunque sea negativo.
@@ -293,7 +382,7 @@ function hojaCuenta(c) {
     const ok = guardar((d) => {
       let x = d.cuentas.find((y) => y.id === c?.id);
       if (!x) d.cuentas.push(x = { id: crypto.randomUUID(), inicial: 0 });
-      Object.assign(x, { nombre, icono: f.icono.value, inicial: x.inicial + nuevo - actual });
+      Object.assign(x, { nombre, ...leerIcono(f, 'banco'), inicial: x.inicial + nuevo - actual });
       if (interes) x.interes = interes; else delete x.interes;
     });
     if (!ok) return 'No se ha podido guardar.';
@@ -314,6 +403,7 @@ function hojaAjustes() {
   const lista = llave();
   const form = abrirHoja('Ajustes', `
     <label>Tu nombre<input name="nombre" maxlength="30" autocomplete="given-name" value="${esc(localStorage.getItem(CLAVE_NOMBRE) ?? '')}"></label>
+    <fieldset><legend>Color de la app</legend><div class="temas">${Object.entries(TEMAS).map(([t, n]) => `<button type="button" data-a="tema" data-tema="${t}" aria-pressed="${t === document.documentElement.dataset.tema}"><i></i>${n}</button>`).join('')}</div></fieldset>
     <section class="caja"><h2 class="lema">Copia de seguridad</h2>
       <p class="hueco">${lista ? `El archivo va cifrado: sin tu contraseña no se puede leer. Guárdalo en Archivos, dentro de iCloud Drive. ${ultima ? `Última copia: ${fechaTexto(ultima, { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aún no has hecho ninguna.'}` : 'Primero elige una contraseña. Sin ella nadie podrá leer tus copias.'}</p>
       ${lista ? '<button type="button" class="secundario" data-a="copia">Guardar copia</button>' : ''}
@@ -393,10 +483,37 @@ function abrirMenu(si) {
   $('#mas').setAttribute('aria-expanded', si);
 }
 
+function irA(t, m) {
+  const cambia = t !== tab;
+  tab = t; mes = m; busca = ''; ordenando = false;
+  pintar();
+  scrollTo(0, 0);
+  if (cambia && !matchMedia('(prefers-reduced-motion: reduce)').matches) vista.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+}
+
 const ACCIONES = {
   menu: () => abrirMenu(menu.hidden),
   nuevo: (b) => hojaMov(b.tipo),
-  tab: (b) => { tab = b.tab; mes = hoy().slice(0, 7); busca = ''; pintar(); scrollTo(0, 0); },
+  tab: (b) => irA(b.tab, hoy().slice(0, 7)),
+  'ver-mes': () => irA('movimientos', mes),
+  'ver-analisis': () => irA('analisis', mes),
+  estilo: (b) => hojaEstilo(b.tipo, b.cat),
+  sobrante: hojaSobrante,
+  'quitar-sobrante': () => { if (guardar((d) => { d.sobrante = null; })) { hoja.close(); aviso('Ya no se hará'); } },
+  ordenar: () => { ordenando = !ordenando; pintar(); },
+  mover: (b) => {
+    guardar((d) => { const i = d.cuentas.findIndex((c) => c.id === b.id); d.cuentas.splice(i + Number(b.n), 0, ...d.cuentas.splice(i, 1)); });
+    [...vista.querySelectorAll('[data-a=mover]')].find((x) => x.dataset.id === b.id && x.dataset.n === b.n)?.focus();
+  },
+  punto: (b, el) => {
+    $('#lectura').textContent = b.texto;
+    vista.querySelectorAll('.linea button').forEach((x) => x.setAttribute('aria-pressed', x === el));
+  },
+  tema: (b, el) => {
+    localStorage.setItem(CLAVE_TEMA, b.tema);
+    document.documentElement.dataset.tema = b.tema;
+    hoja.querySelectorAll('[data-a=tema]').forEach((x) => x.setAttribute('aria-pressed', x === el));
+  },
   mes: (b) => { mes = moverMes(mes, Number(b.n)); pintar(); },
   'elegir-mes': (b) => hojaMes(Number(b.anio)),
   'poner-mes': (b) => { mes = b.mes; hoja.close(); pintar(); },
@@ -419,7 +536,7 @@ const ACCIONES = {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
   if (b?.dataset.a !== 'menu') abrirMenu(false);
-  if (b && !(ilegible && !['restaurar', 'cerrar'].includes(b.dataset.a))) ACCIONES[b.dataset.a](b.dataset);
+  if (b && !(ilegible && !['restaurar', 'cerrar'].includes(b.dataset.a))) ACCIONES[b.dataset.a](b.dataset, b);
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') abrirMenu(false); });
 vista.addEventListener('input', (e) => {
@@ -427,6 +544,16 @@ vista.addEventListener('input', (e) => {
   busca = e.target.value;
   $('#selector').hidden = Boolean(normalizar(busca));
   $('#resultados').innerHTML = resultados(); // sin repintar el campo, para no perder el teclado
+});
+// El emoji y el icono se excluyen: vale lo último que se toque.
+hoja.addEventListener('input', (e) => {
+  const { name, value, form } = e.target;
+  if (name === 'color') form.querySelector('.selector').style.setProperty('--elegido', value);
+  else if (name === 'icono') form.elements.emoji.value = '';
+  else if (name === 'emoji') {
+    e.target.value = ultimoEmoji(value);
+    if (e.target.value) form.querySelectorAll('[name=icono]').forEach((x) => { x.checked = false; });
+  }
 });
 // Solo números y una coma con dos decimales, también con teclado físico o al pegar.
 hoja.addEventListener('input', (e) => {

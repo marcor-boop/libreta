@@ -16,8 +16,11 @@ export const CATEGORIAS = {
   },
 };
 
-// Las categorías escritas por el usuario no tienen icono propio.
-export const estiloCategoria = (tipo, cat) => (Object.hasOwn(CATEGORIAS[tipo], cat) ? CATEGORIAS[tipo][cat] : ['etiqueta', '#8fd3b0']);
+// Manda lo que haya elegido el usuario; las categorías escritas por él empiezan con una etiqueta.
+export function estiloCategoria(tipo, cat, estilos = {}) {
+  const e = estilos[`${tipo}:${cat}`];
+  return e ? [e.icono, e.color] : (Object.hasOwn(CATEGORIAS[tipo], cat) ? CATEGORIAS[tipo][cat] : ['etiqueta', '#8fd3b0']);
+}
 
 export function categorias(datos, tipo) {
   const propias = [...datos.movs, ...datos.frecuentes].filter((m) => m.tipo === tipo).map((m) => m.cat);
@@ -52,7 +55,7 @@ const PALABRAS = {
   },
 };
 
-export const vacio = () => ({ v: 1, cuentas: [], movs: [], frecuentes: [], reglas: {} });
+export const vacio = () => ({ v: 1, cuentas: [], movs: [], frecuentes: [], reglas: {}, estilos: {}, sobrante: null });
 
 export const normalizar = (s) =>
   s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -159,6 +162,35 @@ export function aplicarIntereses(datos, hoy) {
   return nuevos;
 }
 
+// Cierra los meses terminados: primero los intereses y, el día 1, pasa lo que sobró de la cuenta corriente a `sobrante.destino`.
+export function aplicarMeses(datos, hoy) {
+  const s = datos.sobrante;
+  let nuevos = 0;
+  for (; s && s.desde < hoy.slice(0, 7); s.desde = moverMes(s.desde, 1)) {
+    const fecha = `${moverMes(s.desde, 1)}-01`;
+    aplicarIntereses(datos, fecha);
+    const { ingresos, gastos } = resumenInicio(datos, datos.movs.filter((m) => m.fecha.startsWith(s.desde)));
+    const origen = datos.cuentas.find(esCorriente)?.id;
+    if (ingresos <= gastos || origen === s.destino) continue;
+    datos.movs.push({ id: crypto.randomUUID(), tipo: 'transferencia', importe: ingresos - gastos, cuenta: origen, destino: s.destino, desc: 'Ahorro de fin de mes', fecha });
+    nuevos++;
+  }
+  aplicarIntereses(datos, hoy);
+  return nuevos;
+}
+
+// Total de todas las cuentas al acabar cada mes, un año como mucho. El primer punto, sin mes, son los saldos iniciales.
+export function patrimonioMeses(datos, hoy) {
+  const actual = hoy.slice(0, 7), tope = moverMes(actual, -11);
+  const primero = datos.movs.reduce((a, m) => (m.fecha < a ? m.fecha : a), hoy).slice(0, 7);
+  const puntos = primero < tope ? [] : [{ mes: null, total: datos.cuentas.reduce((s, c) => s + c.inicial, 0) }];
+  for (let mes = primero < tope ? tope : primero; mes <= actual; mes = moverMes(mes, 1)) {
+    const fecha = mes === actual ? hoy : `${mes}-31`;
+    puntos.push({ mes, total: datos.cuentas.reduce((s, c) => s + saldo(datos, c.id, fecha), 0) });
+  }
+  return puntos;
+}
+
 const esTexto = (x) => typeof x === 'string';
 export const esFecha = (x) => {
   if (!esTexto(x) || !/^(19|20|21)\d\d-\d\d-\d\d$/.test(x)) return false;
@@ -171,11 +203,17 @@ export function validar(d) {
   const exige = (ok) => { if (!ok) throw new Error('El archivo no es una copia válida de Libreta.'); };
   exige(d && d.v === 1 && [d.cuentas, d.movs, d.frecuentes].every(Array.isArray));
   exige(d.reglas && typeof d.reglas === 'object' && !Array.isArray(d.reglas));
+  // Los datos y copias anteriores a esta versión no los traen.
+  d.estilos ??= {};
+  d.sobrante ??= null;
+  exige(typeof d.estilos === 'object' && !Array.isArray(d.estilos));
+  // El color acaba dentro de un atributo style: solo se admite #rrggbb.
+  const color = (x) => esTexto(x) && /^#[0-9a-f]{6}$/i.test(x);
   const tasa = (x) => Number.isSafeInteger(x) && x >= 0 && x <= 10000;
   const cat = (x) => esTexto(x) && x.trim() !== '';
   const unicos = (l) => l.every((x) => x && esTexto(x.id) && x.id) && new Set(l.map((x) => x.id)).size === l.length;
   exige(unicos(d.cuentas) && unicos(d.movs) && unicos(d.frecuentes));
-  exige(d.cuentas.every((c) => esTexto(c.nombre) && esTexto(c.icono) && Number.isSafeInteger(c.inicial) &&
+  exige(d.cuentas.every((c) => esTexto(c.nombre) && esTexto(c.icono) && (c.color === undefined || color(c.color)) && Number.isSafeInteger(c.inicial) &&
     (c.interes === undefined || (tasa(c.interes.tin) && tasa(c.interes.tae) && typeof c.interes.retencion === 'boolean' && esFecha(`${c.interes.desde}-01`)))));
   const ids = new Set(d.cuentas.map((c) => c.id));
   const operacion = (m) =>
@@ -190,13 +228,16 @@ export function validar(d) {
     const tipo = k.split(':')[0];
     return Object.hasOwn(CATEGORIAS, tipo) && cat(c);
   }));
+  exige(Object.entries(d.estilos).every(([k, e]) => Object.hasOwn(CATEGORIAS, k.split(':')[0]) && e && esTexto(e.icono) && color(e.color)));
+  exige(d.sobrante === null || (ids.has(d.sobrante.destino) && esFecha(`${d.sobrante.desde}-01`)));
   return d;
 }
 
 export const aTexto = (c) => `${c < 0 ? '-' : ''}${(Math.abs(c) / 100).toFixed(2).replace('.', ',')}`;
 
 // Copia en un solo CSV. Lo anterior a un año se suma al saldo inicial de cada cuenta: el dinero cuadra y ocupa menos.
-const COLUMNAS = ['registro', 'id', 'tipo', 'importe', 'cuenta', 'destino', 'descripcion', 'categoria', 'fecha', 'repite', 'hechos', 'icono', 'tin', 'tae', 'retencion', 'desde'];
+const COLUMNAS = ['registro', 'id', 'tipo', 'importe', 'cuenta', 'destino', 'descripcion', 'categoria', 'fecha', 'repite', 'hechos', 'icono', 'tin', 'tae', 'retencion', 'desde', 'color'];
+const COLUMNAS_ANTES = COLUMNAS.slice(0, -1); // copias hechas antes de poder elegir color
 
 export function aCSV(datos, hoy) {
   const [a, m, d] = hoy.split('-').map(Number);
@@ -204,11 +245,13 @@ export function aCSV(datos, hoy) {
   const vispera = iso(a - 1, m - 1, d - 1);
   const op = (x) => ({ id: x.id, tipo: x.tipo, importe: aTexto(x.importe), cuenta: x.cuenta, destino: x.destino, descripcion: x.desc, categoria: x.cat });
   const filas = [
-    ...datos.cuentas.map((c) => ({ registro: 'cuenta', id: c.id, descripcion: c.nombre, importe: aTexto(saldo(datos, c.id, vispera)), icono: c.icono,
+    ...datos.cuentas.map((c) => ({ registro: 'cuenta', id: c.id, descripcion: c.nombre, importe: aTexto(saldo(datos, c.id, vispera)), icono: c.icono, color: c.color,
       ...(c.interes && { tin: aTexto(c.interes.tin), tae: aTexto(c.interes.tae), retencion: c.interes.retencion ? 'si' : 'no', desde: c.interes.desde }) })),
     ...datos.movs.filter((x) => x.fecha >= corte).map((x) => ({ registro: 'movimiento', ...op(x), fecha: x.fecha })),
     ...datos.frecuentes.map((f) => ({ registro: 'frecuente', ...op(f), fecha: f.inicio, repite: f.cada, hechos: f.n })),
     ...Object.entries(datos.reglas).map(([id, categoria]) => ({ registro: 'regla', id, categoria })),
+    ...Object.entries(datos.estilos).map(([id, e]) => ({ registro: 'estilo', id, ...e })),
+    ...(datos.sobrante ? [{ registro: 'sobrante', ...datos.sobrante }] : []),
   ];
   const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
   // El BOM inicial hace que Excel muestre bien los acentos.
@@ -222,21 +265,23 @@ export function deCSV(texto) {
     if (fin !== ';') filas.push([]);
   }
   const [cabecera, ...resto] = filas.filter((f) => f.length > 1);
-  if (cabecera?.join() !== COLUMNAS.join()) throw new Error('No es una copia de Libreta.');
+  if (![COLUMNAS, COLUMNAS_ANTES].some((c) => c.join() === cabecera?.join())) throw new Error('No es una copia de Libreta.');
   const d = vacio();
   for (const fila of resto) {
-    if (fila.length !== COLUMNAS.length) throw new Error('Hay una fila incompleta.');
-    const x = Object.fromEntries(COLUMNAS.map((c, i) => [c, fila[i]]));
+    if (fila.length !== cabecera.length) throw new Error('Hay una fila incompleta.');
+    const x = Object.fromEntries(cabecera.map((c, i) => [c, fila[i]]));
     const abs = aCentimos(x.importe.replace(/^-/, ''));
     const importe = abs && x.importe.startsWith('-') ? -abs : abs;
     // Excel puede cambiar las fechas a dd/mm/aaaa al volver a guardar.
     const fecha = x.fecha.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$2-$1');
     const op = { id: x.id, tipo: x.tipo, importe, cuenta: x.cuenta, desc: x.descripcion, ...(x.tipo === 'transferencia' ? { destino: x.destino } : { cat: x.categoria }) };
-    if (x.registro === 'cuenta') d.cuentas.push({ id: x.id, nombre: x.descripcion, icono: x.icono, inicial: importe,
+    if (x.registro === 'cuenta') d.cuentas.push({ id: x.id, nombre: x.descripcion, icono: x.icono, inicial: importe, ...(x.color && { color: x.color }),
       ...(x.desde && { interes: { tin: aCentimos(x.tin), tae: aCentimos(x.tae), retencion: { si: true, no: false }[x.retencion], desde: x.desde } }) });
     else if (x.registro === 'movimiento') d.movs.push({ ...op, fecha });
     else if (x.registro === 'frecuente') d.frecuentes.push({ ...op, cada: x.repite, inicio: fecha, n: /^\d+$/.test(x.hechos) ? Number(x.hechos) : NaN });
     else if (x.registro === 'regla') d.reglas[x.id] = x.categoria;
+    else if (x.registro === 'estilo') d.estilos[x.id] = { icono: x.icono, color: x.color };
+    else if (x.registro === 'sobrante') d.sobrante = { destino: x.destino, desde: x.desde };
     else throw new Error('Hay una fila desconocida.');
   }
   return validar(d);

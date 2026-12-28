@@ -28,11 +28,42 @@ const TRAZOS = {
   fuerte: 'M4 4h16v14H4zM7 18v3M17 18v3M11 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM17 9v4',
   movil: 'M7 3h10v18H7zM11 18h2',
   birrete: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5',
+  estrella: 'M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3.1 1.2-6.2L3 9.6l6.3-.8z',
+  diana: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 12h.01',
+  trofeo: 'M7 4h10v6a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3 5M17 6h3c0 3-1 5-3 5M12 15v5M8 20h8',
+  escudo: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4',
+  candado: 'M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3',
+  llave: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11.5 12.5L4 20M6.5 17.5l2 2',
+  maletin: 'M3 8h18v11H3zM9 8V5h6v3M3 13h18',
+  ordenador: 'M5 5h14v10H5zM2 19h20',
+  globo: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 4 6 4 9s-1 6-4 9c-3-3-4-6-4-9s1-6 4-9z',
+  reloj: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2',
+  tren: 'M6 3h12v13H6zM6 10h12M9 13h.01M15 13h.01M8 16l-2 5M16 16l2 5',
+  bici: 'M6 11a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM18 11a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM6 14.5l4-7h5l3 7M10 7.5l3 7H6M14.5 5H17',
+  cafe: 'M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1a2.5 2.5 0 0 1 0 5h-1M8 3v3M12 3v3',
+  copa: 'M6 4h12l-1 5a5 5 0 0 1-10 0zM12 14v6M8 20h8',
+  mando: 'M7 7h10a4 4 0 0 1 4 4l1 5c0 2.5-3 3-4 .8L16.5 14h-9L6 16.8C5 19 2 18.5 2 16l1-5a4 4 0 0 1 4-4zM8 9.5v2.5M6.7 10.7h2.6M16 10.7h.01',
+  musica: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  camara: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
+  camiseta: 'M8 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5-3a4 4 0 0 1-8 0z',
+  tijeras: 'M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 8l12 10M8 16L20 6',
+  huella: 'M12 12c-3 0-5.5 3-5.5 5.5S9 20 12 19s5.5 1 5.5-1.5S15 12 12 12zM5 10v1M9 5v2M15 5v2M19 10v1',
+  planta: 'M12 21v-9M12 14c-5 0-7-3-7-7 5 0 7 3 7 7zM12 12c0-5 3-7 8-7 0 5-3 7-8 7z',
+  sol: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
+  luna: 'M20 14A8.5 8.5 0 1 1 10 4a7 7 0 0 0 10 10z',
+  rayo: 'M13 3L5 14h6l-1 7 8-11h-6z',
   transferencia: 'M4 8h15l-4-4M20 16H5l4 4',
   engranaje: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 };
 
-export const ICONOS_CUENTA = ['banco', 'tarjeta', 'billete', 'hucha', 'cartera', 'fuerte', 'grafica', 'moneda', 'casa', 'coche', 'avion', 'birrete', 'personas', 'corazon', 'regalo', 'movil', 'bolsa', 'pesa'];
+export const ICONOS = Object.keys(TRAZOS).filter((n) => !['transferencia', 'engranaje', 'volver'].includes(n));
+export const COLORES = ['#35d271', '#5fd0c5', '#6cb4f0', '#5b8def', '#9a93f0', '#c98be0', '#f07fa0', '#ef6461', '#f2a65a', '#f0d264', '#c9a27a', '#a9b8ae'];
 
-export const icono = (nombre, color = 'currentColor') =>
-  `<svg class="ico" viewBox="0 0 24 24" style="stroke:${color}" aria-hidden="true"><path d="${Object.hasOwn(TRAZOS, nombre) ? TRAZOS[nombre] : TRAZOS.banco}"/></svg>`;
+// Lo que se acepta aquí se pinta tal cual en la página: ninguno de estos caracteres puede formar HTML.
+const esEmoji = (t) => /^[\p{Emoji}\p{Emoji_Component}]{1,16}$/u.test(t) && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(t);
+// El último, para que al escribir otro sustituya al que había.
+export const ultimoEmoji = (t) => [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(t)].map((x) => x.segment).findLast(esEmoji) ?? '';
+
+export const icono = (nombre, color = 'currentColor') => (esEmoji(nombre) ? `<span class="ico emoji" aria-hidden="true">${nombre}</span>`
+  : `<svg class="ico" viewBox="0 0 24 24" style="--c:${color}" aria-hidden="true"><path d="${Object.hasOwn(TRAZOS, nombre) ? TRAZOS[nombre] : TRAZOS.banco}"/></svg>`);
+export const insignia = (nombre, color) => `<span class="insignia" style="--c:${color}">${icono(nombre, color)}</span>`;
