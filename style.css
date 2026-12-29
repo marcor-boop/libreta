@@ -34,7 +34,7 @@ h1, h2, .total, .imp, .importe, .globos b, .cuanto b, .cuantos b, .queda b, .dos
 p { margin: 0; }
 
 .saludo { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 52px; }
-.saludo h1 { flex: 1; font-size: 32px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.saludo h1 { flex: 1; font-size: min(32px, 8.4vw); font-weight: 750; line-height: 1.15; letter-spacing: -.02em; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .saludo button { position: relative; width: 46px; height: 46px; flex: none; border-radius: 50%; background: var(--hoja2); display: grid; place-items: center; }
 .tapado :is(.total, .imp, #lectura) { filter: blur(.45em); user-select: none; -webkit-user-select: none; }
 .tapado .imp { display: inline-block; } /* Safari puede no difuminar un texto en línea */

@@ -128,8 +128,8 @@ function dondeGrupo(m) {
 const donde = (m) => (m.comp ? dondeGrupo(m) : m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
 
 const tapado = () => localStorage.getItem(CLAVE_OJO) === '1';
-const ojo = () => `<button data-a="ojo" aria-label="Ocultar las cifras" aria-pressed="${tapado()}">${icono(tapado() ? 'ojoTachado' : 'ojo')}</button>`;
-const cabecera = (titulo, extra = '') => `<header class="saludo"><h1>${titulo}</h1>${extra}<button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
+const ojo = () => `<button data-a="ojo" aria-label="Ocultar las cifras de Patrimonio" aria-pressed="${tapado()}">${icono(tapado() ? 'ojoTachado' : 'ojo')}</button>`;
+const cabecera = (titulo) => `<header class="saludo"><h1>${titulo}</h1>${ojo()}<button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
 const colorCuenta = (c) => c.color ?? COLORES[0];
 
 const flecha = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -257,7 +257,7 @@ const VISTAS = {
     const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
     const sobra = s && sobraAhora(s);
-    return `${cabecera('Patrimonio', ojo())}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
+    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
         <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
