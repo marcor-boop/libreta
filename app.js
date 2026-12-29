@@ -13,6 +13,7 @@ const CLAVE_CERROJO = 'libreta-cerrojo'; // bloqueo al entrar: { id } de Face ID
 const CLAVE_FALLOS = 'libreta-fallos'; // contraseñas equivocadas al entrar
 const CLAVE_DANADO = 'libreta-datos-danados';
 const CLAVE_FUERA = 'libreta-fuera-inicio'; // cuentas que no suman en Inicio; las nuevas suman siempre
+const CLAVE_OJO = 'libreta-ojo'; // '1' si las cifras de Patrimonio están tapadas
 const CLAVE_TEMA = 'libreta-tema'; // lo aplica tema.js antes de pintar
 const TEMAS = { verde: 'Verde', azul: 'Azul', morado: 'Morado', rojo: 'Rojo', rosa: 'Rosa', negro: 'Negro', blanco: 'Blanco' };
 const TITULOS = { gasto: 'gasto', ingreso: 'ingreso', transferencia: 'transferencia' };
@@ -126,7 +127,9 @@ function dondeGrupo(m) {
 }
 const donde = (m) => (m.comp ? dondeGrupo(m) : m.destino ? `${cuenta(m.cuenta).nombre} → ${cuenta(m.destino).nombre}` : cuenta(m.cuenta).nombre);
 
-const cabecera = (titulo) => `<header class="saludo"><h1>${titulo}</h1><button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
+const tapado = () => localStorage.getItem(CLAVE_OJO) === '1';
+const ojo = () => `<button data-a="ojo" aria-label="Ocultar las cifras" aria-pressed="${tapado()}">${icono(tapado() ? 'ojoTachado' : 'ojo')}</button>`;
+const cabecera = (titulo, extra = '') => `<header class="saludo"><h1>${titulo}</h1>${extra}<button data-a="ajustes" class="${copiaPendiente() ? 'toca' : ''}" aria-label="Ajustes y copia de seguridad">${icono('engranaje')}</button></header>`;
 const colorCuenta = (c) => c.color ?? COLORES[0];
 
 const flecha = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -254,12 +257,12 @@ const VISTAS = {
     const fila = (c, i) => `${insignia(c.icono, colorCuenta(c))}<span class="fila"><span class="txt"><b>${esc(c.nombre)}</b>${c.interes ? `<small>Remunerada, ${aTexto(c.interes.tae)} % TAE</small>` : ''}</span>${ordenando ? ordenar(c, i) : `<span class="imp">${eur(saldos[i])}</span>`}</span>`;
     const s = datos.sobrante;
     const sobra = s && sobraAhora(s);
-    return `${cabecera('Patrimonio')}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
+    return `${cabecera('Patrimonio', ojo())}<section class="heroe"><p class="nota">Liquidez total</p>${cifra(saldos.reduce((a, b) => a + b, 0))}${datos.cuentas.length ? graficoMeses() : ''}</section>
       ${datos.cuentas.length ? `<section class="caja"><div class="cab"><h2 class="lema">Cuentas</h2>${datos.cuentas.length > 1 ? `<button class="enlace" data-a="ordenar">${ordenando ? 'Listo' : 'Ordenar'}</button>` : ''}</div>
         <ul class="lista">${datos.cuentas.map((c, i) => `<li>${ordenando ? `<div class="item">${fila(c, i)}</div>` : `<button class="item" data-a="editar-cuenta" data-id="${esc(c.id)}">${fila(c, i)}</button>`}</li>`).join('')}</ul>
         <button class="secundario" data-a="nueva-cuenta">Añadir cuenta</button></section>
       <section class="caja"><label class="cab interruptor"><span class="lema">Ahorro de fin de mes</span><input type="checkbox" data-a="alternar-sobrante" ${s ? 'checked' : ''}></label>
-        <p class="hueco">${s ? `El día 1 pasa de ${esc(cuenta(s.origen).nombre)} a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${sobra > 0 ? `Ahora mismo serían ${eur(sobra)}.` : 'Ahora mismo no sobra nada.'}` : 'Actívalo para pasar cada mes a otra cuenta lo que te sobre. Eliges qué cuentas se tienen en cuenta, de cuál sale y a cuál va.'}</p>
+        <p class="hueco">${s ? `El día 1 pasa de ${esc(cuenta(s.origen).nombre)} a ${esc(cuenta(s.destino).nombre)} lo que te sobre del mes. ${sobra > 0 ? `Ahora mismo serían <span class="imp">${eur(sobra)}</span>.` : 'Ahora mismo no sobra nada.'}` : 'Actívalo para pasar cada mes a otra cuenta lo que te sobre. Eliges qué cuentas se tienen en cuenta, de cuál sale y a cuál va.'}</p>
         ${s ? '<button class="secundario" data-a="sobrante">Cambiar</button>' : ''}</section>` : sinCuentas()}`;
   },
 
@@ -513,6 +516,7 @@ function pintar() {
     return;
   }
   vista.innerHTML = VISTAS[tab]();
+  vista.classList.toggle('tapado', tab === 'patrimonio' && tapado());
   document.querySelectorAll('nav [data-tab]').forEach((b) => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -993,6 +997,11 @@ const ACCIONES = {
   punto: (b, el) => {
     $('#lectura').textContent = b.texto;
     vista.querySelectorAll('.linea button').forEach((x) => x.setAttribute('aria-pressed', x === el));
+  },
+  ojo: () => {
+    localStorage.setItem(CLAVE_OJO, tapado() ? '0' : '1');
+    pintar();
+    vista.querySelector('[data-a=ojo]').focus();
   },
   tema: (b, el) => {
     localStorage.setItem(CLAVE_TEMA, b.tema);

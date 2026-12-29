@@ -2,7 +2,7 @@
 import { abrirGrupo, cifrarCosa, descifrarCosa } from './cripto.js';
 import { esCosa } from './logic.js';
 
-const PROYECTO = 'app-dinero-cbde1';
+const PROYECTO = 'libreta1-490a4';
 const RAIZ = `projects/${PROYECTO}/databases/(default)/documents`;
 
 async function pedir(ruta, cuerpo) {
