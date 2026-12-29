@@ -1,6 +1,6 @@
 // Cambia la versión en cada publicación para que los iPhone descarguen los archivos nuevos.
-const CACHE = 'libreta-11';
-const ARCHIVOS = ['./', 'app.js', 'tema.js', 'logic.js', 'iconos.js', 'cripto.js', 'style.css', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png'];
+const CACHE = 'libreta-12';
+const ARCHIVOS = ['./', 'app.js', 'tema.js', 'logic.js', 'iconos.js', 'cripto.js', 'nube.js', 'style.css', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(
   caches.open(CACHE).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))));
